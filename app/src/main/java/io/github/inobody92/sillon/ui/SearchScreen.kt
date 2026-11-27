@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -31,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +42,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.Artist
 import io.github.inobody92.sillon.data.LibraryIndex
+import io.github.inobody92.sillon.data.RemoteArtist
 import io.github.inobody92.sillon.data.Song
 import io.github.inobody92.sillon.data.SynoClient
 import kotlinx.coroutines.Dispatchers
@@ -156,9 +163,35 @@ fun SearchScreen(
     onPlayNext: (Song) -> Unit,
     onAddToQueue: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    /** Null quand aucun serveur de téléchargement n'est configuré : la recherche reste purement locale. */
+    hub: DownloadHubViewModel? = null,
+    onOpenProgress: () -> Unit = {},
+    pollQueue: Boolean = true,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val index by LibraryIndex.state.collectAsStateWithLifecycle()
+    val emptyHub = remember { MutableStateFlow(DownloadHubState()) }
+    val remote by (hub?.state ?: emptyHub).collectAsStateWithLifecycle()
+    var choosing by remember { mutableStateOf<RemoteArtist?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    // Le serveur est interrogé (avec une pause de frappe) en même temps que la bibliothèque.
+    LaunchedEffect(hub, state.query) { hub?.searchRemote(state.query) }
+    // La file de téléchargement est relue toutes les 2,5 s tant que cet écran est visible.
+    LaunchedEffect(hub, lifecycle, pollQueue) {
+        if (hub == null || !pollQueue) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                hub.refreshQueue()
+                delay(2_500)
+            }
+        }
+    }
+    val link = hub != null && looksLikeLink(state.query)
+    val (missingSongs, missingArtists, missingAlbums) = remember(remote.songs, remote.artists, remote.albums, state.songs, state.artists, state.albums) {
+        missingFromLibrary(remote.songs, remote.artists, state.songs, state.artists, remote.albums, state.albums)
+    }
+    val hasRemote = missingSongs.isNotEmpty() || missingArtists.isNotEmpty() || missingAlbums.isNotEmpty() || link
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
@@ -194,13 +227,23 @@ fun SearchScreen(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
                     )
-                    state.loading && !state.hasResults -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter))
-                    state.query.isNotBlank() && !state.loading && !state.hasResults -> Text(
-                        "Aucun résultat pour « ${state.query.trim()} »",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
-                    )
+                    state.loading && !state.hasResults && !hasRemote -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter))
                     else -> LazyColumn(Modifier.fillMaxSize()) {
+                        // Échecs de demandes lancées depuis l'application et encore relançables.
+                        val failed = remote.queue?.finished.orEmpty().filter { it.status == "echec" && hub?.canRetry(it) == true }
+                        items(failed, key = { "failed-${it.number}@${it.finishedAt}" }) { f ->
+                            FailureCard(f, onRetry = { hub?.retry(f) }, onOpenProgress = onOpenProgress)
+                        }
+                        item(key = "queue-banner") { QueueBanner(remote, onOpenProgress) }
+                        if (state.query.isNotBlank() && !state.loading && !state.hasResults && !hasRemote && !remote.searching) {
+                            item(key = "none") {
+                                Text(
+                                    "Aucun résultat pour « ${state.query.trim()} »",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(24.dp),
+                                )
+                            }
+                        }
                         if (state.artists.isNotEmpty()) {
                             item(key = "h-artists") { SectionTitle("Artistes") }
                             items(state.artists, key = { "ar/${it.name}" }) { artist ->
@@ -255,10 +298,51 @@ fun SearchScreen(
                                 )
                             }
                         }
+                        if (link) {
+                            item(key = "h-link") { SectionTitle("Lien") }
+                            item(key = "link") {
+                                val url = state.query.trim()
+                                val done = url in remote.requested
+                                Row(
+                                    Modifier.fillMaxWidth().clickable(enabled = !done) { hub?.downloadLink(url) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    Icon(if (done) Icons.Filled.Check else Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        if (done) "Lien envoyé au serveur" else "Télécharger ce lien dans ta bibliothèque",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                            }
+                        }
+                        if (hub != null && !link && state.query.trim().length >= 2 && (hasRemote || remote.searching || remote.error != null)) {
+                            item(key = "h-remote") {
+                                SectionTitle(if (state.hasResults) "Pas dans ta bibliothèque ? Télécharge-le" else "Pas dans ta bibliothèque : télécharge-le")
+                            }
+                            if (remote.searching && !hasRemote) item(key = "remote-searching") {
+                                Text("Recherche en ligne…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            remote.error?.let { e ->
+                                item(key = "remote-error") {
+                                    Text("Recherche en ligne impossible : $e", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                }
+                            }
+                            remoteResults(missingSongs, missingArtists, missingAlbums, remote.requested, imageLoader, onDownloadSong = { hub.downloadSong(it) }, onDownloadAlbum = { hub.downloadAlbum(it) }, onChooseArtist = { choosing = it })
+                        }
                     }
                 }
             }
         }
+    }
+
+    choosing?.let { artist ->
+        ArtistDownloadDialog(
+            artist,
+            onDismiss = { choosing = null },
+            onChoose = { count -> choosing = null; hub?.downloadArtist(artist, count) },
+        )
     }
 }
 

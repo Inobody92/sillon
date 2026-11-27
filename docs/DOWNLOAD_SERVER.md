@@ -22,6 +22,8 @@ l'application affiche ce message tel quel.
 |---|---|---|
 | `GET /api/sante` | Test de connexion | `{"ok": true, "version": 1}` |
 | `GET /api/chansons?q=` | Chercher une chanson | `{"resultats": [{id, titre, artiste, album, pochette, duree, fans, apercu, lien}]}` |
+| `GET /api/albums?q=` | Chercher un album (facultatif : un serveur sans cette route répond 404, Sillon n'affiche alors pas d'albums) | `{"resultats": [{id, titre, artiste, pochette, titres, type, annee, lien}]}` |
+| `POST /api/albums` `{id}` | Télécharger un album entier | `202` comme ci-dessus |
 | `POST /api/chansons` `{id}` | Télécharger une chanson | `202` `{numero, nom, position}` ; `409` si déjà en file |
 | `GET /api/artistes?q=` | Chercher un artiste | `{"resultats": [{id, nom, vrai_nom, groupe, albums, titres, fans, photo}]}` |
 | `POST /api/artistes` `{id, nombre}` | Télécharger un artiste (`nombre` 0 = tout, sinon les N plus populaires) | `202` comme ci-dessus |

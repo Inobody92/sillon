@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -149,7 +148,6 @@ fun HomeScreen(
     onPlayMix: (List<Song>) -> Unit,
     onPlayRadio: (Mood) -> Unit,
     onOpenAlbum: (Album) -> Unit,
-    onOpenAddMusic: (() -> Unit)?,
     suggestions: List<io.github.inobody92.sillon.data.Suggestion>,
     discoveriesEnabled: Boolean,
     onDownloadSuggestion: (io.github.inobody92.sillon.data.Suggestion, Int) -> Unit,
@@ -172,9 +170,6 @@ fun HomeScreen(
                 title = { Text("Accueil") },
                 actions = {
                     // Seulement si le serveur de téléchargement est configuré.
-                    if (onOpenAddMusic != null) {
-                        IconButton(onClick = onOpenAddMusic) { Icon(Icons.Filled.LibraryAdd, contentDescription = "Ajouter de la musique") }
-                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Réglages") }
                 },
             )

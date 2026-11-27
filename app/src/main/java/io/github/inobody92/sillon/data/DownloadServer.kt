@@ -50,6 +50,15 @@ data class RemoteArtist(
     val photo: String?,
 )
 
+data class RemoteAlbum(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val cover: String?,
+    val tracks: Int?,
+    val year: String?,
+)
+
 data class RemoteTask(
     val number: Int,
     val name: String,
@@ -116,6 +125,15 @@ class DownloadServerClient(baseUrl: String, private val token: String, private v
                 id = a.getString("id"), name = a.getString("nom"), realName = a.optStringOrNull("vrai_nom"),
                 isGroup = a.optBoolean("groupe"), albums = a.optIntOrNull("albums"), tracks = a.optIntOrNull("titres"),
                 fans = a.optLongOrNull("fans"), photo = a.optStringOrNull("photo"),
+            )
+        }
+
+    /** Absent des serveurs plus anciens (404) : l'appelant traite l'erreur comme « aucun album ». */
+    suspend fun searchAlbums(query: String): List<RemoteAlbum> =
+        obj("GET", "api/albums", query = query).getJSONArray("resultats").mapObjects { a ->
+            RemoteAlbum(
+                id = a.getString("id"), title = a.getString("titre"), artist = a.optString("artiste"),
+                cover = a.optStringOrNull("pochette"), tracks = a.optIntOrNull("titres"), year = a.optStringOrNull("annee"),
             )
         }
 

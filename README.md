@@ -28,9 +28,10 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
 - Le titre en cours est marqué par des barres d'égaliseur animées dans les albums et les playlists ; dans le lecteur,
   toucher la pochette ouvre l'album et toucher le nom de l'artiste ouvre sa discographie
 - Qualité audio Wi-Fi / mobile, si le NAS sait convertir en MP3
-- Ajout de musique depuis l'application (facultatif) : recherche d'une chanson ou d'un artiste, envoi vers la
-  bibliothèque, suivi de l'avancement, notification à la fin de chaque téléchargement et bouton **Réessayer** en cas
-  d'échec (avec la raison donnée par le serveur), via ton propre serveur de téléchargement (contrat décrit dans
+- Ajout de musique depuis la recherche (facultatif) : quand un titre, un album ou un artiste n'est pas dans la
+  bibliothèque, la recherche le propose en dessous des résultats, avec un bouton de téléchargement (ou colle un lien de
+  vidéo ou de playlist). Suivi de l'avancement, « Réessayer » en cas d'échec et notification à la fin de chaque
+  téléchargement, via ton propre serveur de téléchargement (contrat décrit dans
   [`docs/DOWNLOAD_SERVER.md`](docs/DOWNLOAD_SERVER.md)). Invisible tant qu'aucune adresse n'est saisie dans les réglages
 - Deux widgets d'écran d'accueil (Réglages → Widget) : un grand 4×2 avec pochette, titre, artiste et boutons précédent /
   lecture / suivant (il s'adapte aussi en bandeau ou en format haut), et un petit carré 2×2 avec la pochette en plein cadre

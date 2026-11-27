@@ -117,7 +117,6 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
-    var showAddMusic by rememberSaveable { mutableStateOf(false) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
     val downloadServer by DownloadServerStore.config.collectAsStateWithLifecycle()
     var albumsGenre by rememberSaveable { mutableStateOf<String?>(null) }
@@ -148,6 +147,13 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         key = "browse/${client.creds.url}/${client.creds.account}",
         factory = viewModelFactory { initializer { BrowseViewModel(client) } },
     )
+    val downloadHub: DownloadHubViewModel? = downloadServer?.let { config ->
+        viewModel(
+            key = "download-hub-${config.hashCode()}",
+            factory = viewModelFactory { initializer { DownloadHubViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context)) } },
+        )
+    }
+    LaunchedEffect(downloadHub) { downloadHub?.messages?.collect(showMessage) }
     val searchVm: SearchViewModel = viewModel(
         key = "search/${client.creds.url}/${client.creds.account}",
         factory = viewModelFactory { initializer { SearchViewModel(client) } },
@@ -162,14 +168,13 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         val ready = withTimeoutOrNull(5_000) { snapshotFlow { playerUi.hasItem }.first { it } }
         if (ready == true) {
             showSettings = false; showDownloads = false; showQueue = false
-            showEqualizer = false; showAddMusic = false; showProgress = false
+            showEqualizer = false; showProgress = false
             nowPlaying = true
         }
         OpenPlayerRequest.clear()
     }
 
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
-    BackHandler(enabled = showAddMusic && !showProgress) { showAddMusic = false }
     BackHandler(enabled = showProgress) { showProgress = false }
     BackHandler(enabled = showTheme) { showTheme = false }
     BackHandler(enabled = showHidden) { showHidden = false }
@@ -427,7 +432,6 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             onPlayMix = { songs -> player.play(client, songs, 0) },
                             onPlayRadio = { mood -> player.playRadio(mood) },
                             onOpenAlbum = { album = it },
-                            onOpenAddMusic = if (downloadServer != null) ({ showAddMusic = true }) else null,
                             suggestions = if (downloadServer != null) discoveries.suggestions else emptyList(),
                             discoveriesEnabled = downloadServer != null && discoveryOn,
                             onDownloadSuggestion = { s, n -> scope.launch { showMessage(io.github.inobody92.sillon.data.DiscoveryActions.download(context, s, n)) } },
@@ -461,6 +465,9 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                     tab == 3 -> PlaylistsScreen(playlistsVm, onOpen = { playlist = it }, onMessage = showMessage)
                     else -> SearchScreen(
                         vm = searchVm,
+                        hub = downloadHub,
+                        onOpenProgress = { showProgress = true },
+                        pollQueue = !showProgress,
                         client = client,
                         imageLoader = imageLoader,
                         onOpenAlbum = { album = it },
@@ -531,20 +538,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             )
         }
         if (showEqualizer) EqualizerScreen(onClose = { showEqualizer = false })
-        downloadServer?.takeIf { showAddMusic }?.let { config ->
-            val addMusicVm: AddMusicViewModel = viewModel(
-                key = "add-music-${config.hashCode()}",
-                factory = viewModelFactory { initializer { AddMusicViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context)) } },
-            )
-            AddMusicScreen(
-                addMusicVm, imageLoader,
-                polling = !showProgress,
-                onOpenProgress = { showProgress = true },
-                onClose = { showAddMusic = false },
-                onMessage = showMessage,
-            )
-            if (showProgress) DownloadProgressScreen(addMusicVm, onClose = { showProgress = false })
-        }
+        if (showProgress && downloadHub != null) DownloadProgressScreen(downloadHub, onClose = { showProgress = false })
         if (showTheme) ThemeScreen(onClose = { showTheme = false })
         if (showHidden) HiddenScreen(client = client, onClose = { showHidden = false })
         if (showTaste) TasteScreen(client = client, onClose = { showTaste = false })
