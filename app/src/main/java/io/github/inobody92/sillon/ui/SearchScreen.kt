@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -156,6 +157,8 @@ fun SearchScreen(
     onPlayNext: (Song) -> Unit,
     onAddToQueue: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    /** Non nul quand le serveur de téléchargement est configuré : ouvre l'ajout de musique avec la recherche en cours. */
+    onAddMusic: ((String) -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val index by LibraryIndex.state.collectAsStateWithLifecycle()
@@ -195,11 +198,16 @@ fun SearchScreen(
                         modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
                     )
                     state.loading && !state.hasResults -> CircularProgressIndicator(Modifier.align(Alignment.TopCenter))
-                    state.query.isNotBlank() && !state.loading && !state.hasResults -> Text(
-                        "Aucun résultat pour « ${state.query.trim()} »",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
-                    )
+                    state.query.isNotBlank() && !state.loading && !state.hasResults -> Column(
+                        Modifier.align(Alignment.TopCenter).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            "Aucun résultat pour « ${state.query.trim()} »",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onAddMusic != null) AddMusicRow(state.query.trim(), onAddMusic)
+                    }
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         if (state.artists.isNotEmpty()) {
                             item(key = "h-artists") { SectionTitle("Artistes") }
@@ -255,9 +263,36 @@ fun SearchScreen(
                                 )
                             }
                         }
+                        if (onAddMusic != null && state.query.isNotBlank()) {
+                            item(key = "add-music") {
+                                SectionTitle("Pas dans ta bibliothèque ?")
+                                AddMusicRow(state.query.trim(), onAddMusic)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AddMusicRow(query: String, onAddMusic: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onAddMusic(query) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(Icons.Filled.LibraryAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text("Ajouter de la musique", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Chercher « $query » pour le télécharger",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
