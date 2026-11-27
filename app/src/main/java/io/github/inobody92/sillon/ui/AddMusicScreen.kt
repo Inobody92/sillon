@@ -233,12 +233,9 @@ fun AddMusicScreen(
     onOpenProgress: () -> Unit,
     onClose: () -> Unit,
     onMessage: (String) -> Unit,
-    /** Texte saisi dans la recherche de la bibliothèque : repris tel quel, et la recherche part tout de suite. */
-    initialQuery: String = "",
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf(initialQuery) }
-    LaunchedEffect(Unit) { if (initialQuery.trim().length >= 2) vm.search(initialQuery) }
+    var query by rememberSaveable { mutableStateOf("") }
     var choosing by remember { mutableStateOf<RemoteArtist?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 

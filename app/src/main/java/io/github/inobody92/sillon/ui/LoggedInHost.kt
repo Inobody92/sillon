@@ -118,7 +118,6 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var showAddMusic by rememberSaveable { mutableStateOf(false) }
-    var addMusicQuery by rememberSaveable { mutableStateOf("") }
     var showProgress by rememberSaveable { mutableStateOf(false) }
     val downloadServer by DownloadServerStore.config.collectAsStateWithLifecycle()
     var albumsGenre by rememberSaveable { mutableStateOf<String?>(null) }
@@ -428,7 +427,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             onPlayMix = { songs -> player.play(client, songs, 0) },
                             onPlayRadio = { mood -> player.playRadio(mood) },
                             onOpenAlbum = { album = it },
-                            onOpenAddMusic = if (downloadServer != null) ({ addMusicQuery = ""; showAddMusic = true }) else null,
+                            onOpenAddMusic = if (downloadServer != null) ({ showAddMusic = true }) else null,
                             suggestions = if (downloadServer != null) discoveries.suggestions else emptyList(),
                             discoveriesEnabled = downloadServer != null && discoveryOn,
                             onDownloadSuggestion = { s, n -> scope.launch { showMessage(io.github.inobody92.sillon.data.DiscoveryActions.download(context, s, n)) } },
@@ -476,7 +475,6 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             queueMessage(1, "ajouté à la file")
                         },
                         onAddToPlaylist = { song -> addTarget = listOf(song.id) },
-                        onAddMusic = if (downloadServer != null) ({ q -> addMusicQuery = q; showAddMusic = true }) else null,
                     )
                 }
                 }
@@ -544,7 +542,6 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                 onOpenProgress = { showProgress = true },
                 onClose = { showAddMusic = false },
                 onMessage = showMessage,
-                initialQuery = addMusicQuery,
             )
             if (showProgress) DownloadProgressScreen(addMusicVm, onClose = { showProgress = false })
         }
