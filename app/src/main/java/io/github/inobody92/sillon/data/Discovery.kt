@@ -112,7 +112,7 @@ class DeezerSource(
     private val gate = Mutex()
     private var last = 0L
 
-    private suspend fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject = withContext(Dispatchers.IO) {
+    internal suspend fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject = withContext(Dispatchers.IO) {
         gate.withLock {
             val url = "$base/$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
             var attempt = 0

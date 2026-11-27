@@ -55,6 +55,7 @@ import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.Artist
 import io.github.inobody92.sillon.data.LibraryIndex
 import io.github.inobody92.sillon.data.RemoteArtist
+import io.github.inobody92.sillon.data.deezerPlaylistId
 import io.github.inobody92.sillon.data.Song
 import io.github.inobody92.sillon.data.SynoClient
 import kotlinx.coroutines.Dispatchers
@@ -187,11 +188,11 @@ fun SearchScreen(
             }
         }
     }
-    val link = hub != null && looksLikeLink(state.query)
+    val link = hub != null && looksLikeLink(state.query) && deezerPlaylistId(state.query) == null
     val (missingSongs, missingArtists, missingAlbums) = remember(remote.songs, remote.artists, remote.albums, state.songs, state.artists, state.albums) {
         missingFromLibrary(remote.songs, remote.artists, state.songs, state.artists, remote.albums, state.albums)
     }
-    val hasRemote = missingSongs.isNotEmpty() || missingArtists.isNotEmpty() || missingAlbums.isNotEmpty() || link
+    val hasRemote = missingSongs.isNotEmpty() || missingArtists.isNotEmpty() || missingAlbums.isNotEmpty() || remote.playlists.isNotEmpty() || link
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
@@ -329,7 +330,7 @@ fun SearchScreen(
                                     Text("Recherche en ligne impossible : $e", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                                 }
                             }
-                            remoteResults(missingSongs, missingArtists, missingAlbums, remote.requested, imageLoader, onDownloadSong = { hub.downloadSong(it) }, onDownloadAlbum = { hub.downloadAlbum(it) }, onChooseArtist = { choosing = it })
+                            remoteResults(missingSongs, missingArtists, missingAlbums, remote.playlists, remote.requested, imageLoader, onImportPlaylist = { hub.planPlaylist(it) }, onDownloadSong = { hub.downloadSong(it) }, onDownloadAlbum = { hub.downloadAlbum(it) }, onChooseArtist = { choosing = it })
                         }
                     }
                 }
@@ -337,6 +338,14 @@ fun SearchScreen(
         }
     }
 
+    if (remote.planning) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            confirmButton = {},
+            title = { Text("Lecture de la playlist…") },
+        )
+    }
+    remote.plan?.let { plan -> ImportPlanDialog(plan, onDismiss = { hub?.dismissPlan() }, onConfirm = { hub?.confirmPlan() }) }
     choosing?.let { artist ->
         ArtistDownloadDialog(
             artist,

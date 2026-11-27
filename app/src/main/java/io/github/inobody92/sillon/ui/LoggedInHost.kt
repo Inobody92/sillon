@@ -150,7 +150,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     val downloadHub: DownloadHubViewModel? = downloadServer?.let { config ->
         viewModel(
             key = "download-hub-${config.hashCode()}",
-            factory = viewModelFactory { initializer { DownloadHubViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context)) } },
+            factory = viewModelFactory { initializer { DownloadHubViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context), deezer = io.github.inobody92.sillon.data.DeezerSource(), imports = io.github.inobody92.sillon.data.PlaylistImports(context)) } },
         )
     }
     LaunchedEffect(downloadHub) { downloadHub?.messages?.collect(showMessage) }
