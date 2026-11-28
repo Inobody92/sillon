@@ -96,8 +96,11 @@ fun matchPlaylist(tracks: List<DzTrack>, local: List<Song>): PlaylistMatch {
     return PlaylistMatch(ids.toList(), missing)
 }
 
-/** Une importation en attente : on attend que les titres demandés arrivent dans la bibliothèque pour créer la playlist. */
-data class PendingImport(val name: String, val tracks: List<DzTrack>, val requestedAt: Long)
+/**
+ * Une importation en attente : on attend que les titres demandés arrivent dans la bibliothèque pour créer la playlist.
+ * [taskNumbers] : numéros des tâches du serveur lancées pour cette importation (vide pour une ancienne importation).
+ */
+data class PendingImport(val name: String, val tracks: List<DzTrack>, val requestedAt: Long, val taskNumbers: List<Int> = emptyList())
 
 /** Importations en attente, conservées sur l'appareil : elles survivent à la fermeture de l'application. */
 class PlaylistImports(private val prefs: SharedPreferences) {
@@ -117,6 +120,7 @@ class PlaylistImports(private val prefs: SharedPreferences) {
                     DzTrack(t.optString("id"), t.optString("title"), t.optString("artist"), t.optString("album"))
                 },
                 requestedAt = o.optLong("at"),
+                taskNumbers = o.optJSONArray("tasks")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty(),
             )
         }
     } catch (_: Exception) {
@@ -133,7 +137,7 @@ class PlaylistImports(private val prefs: SharedPreferences) {
         val arr = JSONArray()
         items.forEach { p ->
             arr.put(
-                JSONObject().put("name", p.name).put("at", p.requestedAt).put(
+                JSONObject().put("name", p.name).put("at", p.requestedAt).put("tasks", JSONArray(p.taskNumbers)).put(
                     "tracks",
                     JSONArray().also { ta ->
                         p.tracks.forEach { t -> ta.put(JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album)) }

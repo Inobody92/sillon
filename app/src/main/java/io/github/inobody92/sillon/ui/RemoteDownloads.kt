@@ -277,11 +277,15 @@ class DownloadHubViewModel(
             var refused = 0
             var aborted: String? = null
             // L'importation est enregistrée d'abord : même si l'application se ferme en cours d'envoi, la playlist sera créée.
-            val pending = PendingImport(plan.name, plan.tracks, System.currentTimeMillis())
+            var pending = PendingImport(plan.name, plan.tracks, System.currentTimeMillis())
             imports?.add(pending)
             for (t in plan.missing) {
                 try {
-                    server.downloadSong(t.id).also { task -> requests?.remember(task.number, task.name, DownloadRequest.Song(t.id)) }
+                    val task = server.downloadSong(t.id)
+                    requests?.remember(task.number, task.name, DownloadRequest.Song(t.id))
+                    // Les numéros de tâche permettent de savoir quand le serveur en a fini avec cette importation.
+                    pending = pending.copy(taskNumbers = pending.taskNumbers + task.number)
+                    imports?.add(pending)
                     sent++
                 } catch (e: DownloadServerException) {
                     // « Déjà en cours » ou titre introuvable : on passe au suivant ; réseau ou jeton : on arrête.
@@ -314,18 +318,34 @@ class DownloadHubViewModel(
                 if (items.isEmpty()) return@launch
                 refreshQueue()
                 LibraryIndex.ensure(library)
-                val idle = _state.value.queue?.let { it.tasks.isEmpty() } == true
-                for (item in items) finalizeImport(store, item, idle)
+                val queue = _state.value.queue
+                val idle = queue?.tasks?.isEmpty() == true
+                val active = queue?.tasks?.map { it.number }?.toSet()
+                val now = System.currentTimeMillis()
+                settledSince.keys.retainAll(items.map { it.key() }.toSet())
+                for (item in items) {
+                    // Importation dont le serveur a traité toutes les tâches : la playlist n'a plus de raison d'attendre
+                    // (hors le retard d'indexation du NAS), même si d'autres téléchargements occupent encore la file.
+                    val settled = active != null && item.taskNumbers.isNotEmpty() && item.taskNumbers.none { it in active }
+                    if (settled) settledSince.getOrPut(item.key()) { now } else settledSince.remove(item.key())
+                    finalizeImport(store, item, idle, settledFor = settledSince[item.key()]?.let { now - it })
+                }
                 delay(FINALIZE_EVERY_MS)
             }
         }
     }
 
-    private suspend fun finalizeImport(store: PlaylistImports, item: PendingImport, idle: Boolean) {
+    private fun PendingImport.key() = "$name@$requestedAt"
+
+    /** Depuis quand (ms) le serveur a fini de traiter une importation ; absent tant que des tâches sont en cours. */
+    private val settledSince = mutableMapOf<String, Long>()
+
+    private suspend fun finalizeImport(store: PlaylistImports, item: PendingImport, idle: Boolean, settledFor: Long?) {
         val match = matchPlaylist(item.tracks, LibraryIndex.allSongs())
         val everything = match.missing.isEmpty()
         // Le NAS indexe avec du retard : une fois la file vide, on laisse un délai avant de se contenter de ce qui est là.
-        val gaveUp = idle && System.currentTimeMillis() - item.requestedAt > GRACE_MS
+        val gaveUp = (idle && System.currentTimeMillis() - item.requestedAt > GRACE_MS) ||
+            (settledFor != null && settledFor > SETTLED_GRACE_MS)
         if (!everything && !gaveUp) return
         if (match.songIds.isEmpty()) {
             store.remove(item)
@@ -408,9 +428,12 @@ class DownloadHubViewModel(
         const val MAX_ARTISTS = 3
         const val MAX_ALBUMS = 4
         const val FINALIZE_EVERY_MS = 30_000L
+        const val SETTLED_GRACE_MS = 2 * 60_000L
         const val GRACE_MS = 10 * 60_000L
     }
 }
+
+private const val MAX_PLAYLISTS = 3
 
 internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
@@ -427,14 +450,15 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.remoteResults(
     onDownloadAlbum: (RemoteAlbum) -> Unit,
     onChooseArtist: (RemoteArtist) -> Unit,
 ) {
-    if (playlists.isNotEmpty()) {
-        items(playlists, key = { "r-playlist-${it.id}" }) { PlaylistResult(it, imageLoader) { onImportPlaylist(it) } }
-    }
     if (artists.isNotEmpty()) {
         items(artists, key = { "r-artist-${it.id}" }) { ArtistResult(it, imageLoader, it.id in requested) { onChooseArtist(it) } }
     }
     if (albums.isNotEmpty()) {
         items(albums, key = { "r-album-${it.id}" }) { AlbumResult(it, imageLoader, it.id in requested) { onDownloadAlbum(it) } }
+    }
+    // Les playlists passent après les artistes et les albums, et en petit nombre : elles noyaient le reste.
+    if (playlists.isNotEmpty()) {
+        items(playlists.take(MAX_PLAYLISTS), key = { "r-playlist-${it.id}" }) { PlaylistResult(it, imageLoader) { onImportPlaylist(it) } }
     }
     if (songs.isNotEmpty()) {
         items(songs, key = { "r-song-${it.id}" }) { SongResult(it, imageLoader, it.id in requested) { onDownloadSong(it) } }
