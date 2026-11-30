@@ -23,29 +23,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.filter
 
 @Composable
 fun LoginScreen(
@@ -242,8 +237,8 @@ fun LoginScreen(
  * Champ du code à deux facteurs. Deux façons de ne pas le taper :
  * - marqué comme code d'application d'authentification, pour que le remplissage automatique (Bitwarden et autres
  *   gestionnaires de mots de passe) puisse le proposer ;
- * - un code copié (6 à 8 chiffres) est repris du presse-papiers dès qu'on revient dans l'application : on copie le
- *   code dans Bitwarden, on revient, il est déjà là.
+ * - le bouton « Coller » reprend un code copié (6 à 8 chiffres). Le presse-papiers n'est lu que sur ce geste :
+ *   depuis Android 12, chaque lecture affiche un avertissement.
  */
 @Composable
 private fun OtpField(
@@ -255,51 +250,47 @@ private fun OtpField(
     optional: Boolean = false,
 ) {
     val context = LocalContext.current
-    val windowInfo = LocalWindowInfo.current
     val focus = remember { FocusRequester() }
-    // Dernier code repris du presse-papiers : on ne le remet pas une seconde fois (s'il a été refusé, par exemple).
+    // Résultat du dernier « Coller » : le code repris, ou null si le presse-papiers n'en contenait pas.
     var pasted by rememberSaveable { mutableStateOf<String?>(null) }
-    val currentValue by rememberUpdatedState(value)
-    val currentOnChange by rememberUpdatedState(onChange)
-
-    fun takeFromClipboard() {
-        val code = clipboardOtp(context) ?: return
-        if (code != pasted && code != currentValue) {
-            pasted = code
-            currentOnChange(code)
-        }
-    }
-    // Android ne laisse lire le presse-papiers qu'à l'application qui a le focus : on attend donc que la fenêtre
-    // l'ait (au premier affichage comme au retour depuis Bitwarden).
-    LaunchedEffect(Unit) {
-        snapshotFlow { windowInfo.isWindowFocused }.filter { it }.collect { takeFromClipboard() }
-    }
-    // Code copié sans quitter Sillon (bulle ou suggestion du gestionnaire de mots de passe, notification) : repris aussi.
-    DisposableEffect(Unit) {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        val listener = ClipboardManager.OnPrimaryClipChangedListener { takeFromClipboard() }
-        clipboard?.addPrimaryClipChangedListener(listener)
-        onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
-    }
+    var nothingToPaste by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
 
     OutlinedTextField(
         value = value,
-        onValueChange = { onChange(it.filter(Char::isDigit).take(8)) },
+        onValueChange = {
+            nothingToPaste = false
+            onChange(it.filter(Char::isDigit).take(8))
+        },
         label = { Text(if (optional) "Code 2FA (si ton compte en a un)" else "Code à usage unique (2FA)") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
+        trailingIcon = {
+            TextButton(onClick = {
+                val code = clipboardOtp(context)
+                nothingToPaste = code == null
+                if (code != null) {
+                    pasted = code
+                    onChange(code)
+                }
+            }) { Text("Coller") }
+        },
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focus)
             .semantics { contentType = ContentType(AUTOFILL_HINT_2FA_APP_OTP) },
     )
-    if (pasted != null && value == pasted) {
+    val hint = when {
+        nothingToPaste -> "Pas de code (6 à 8 chiffres) dans le presse-papiers"
+        pasted != null && value == pasted -> "Code repris du presse-papiers"
+        else -> null
+    }
+    if (hint != null) {
         Text(
-            "Code repris du presse-papiers",
+            hint,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (nothingToPaste) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 16.dp, top = 4.dp),
         )
     }
