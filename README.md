@@ -36,6 +36,9 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
 - Import de playlist Deezer : la recherche propose aussi des playlists Deezer (ou colle le lien d'une playlist). L'appli
   compare ses titres à ta bibliothèque, télécharge ceux qui manquent, puis crée la playlist dans Audio Station quand ils
   sont arrivés (300 titres au plus ; si certains restent introuvables, elle est créée avec les autres)
+- Partage depuis Shazam : après avoir identifié un morceau dans l'appli Shazam, « Partager » vers Sillon ouvre la recherche sur
+  ce titre (bibliothèque, puis « Pas dans ta bibliothèque : télécharge-le »). Marche avec tout texte « Titre - Artiste » ;
+  un lien seul (Spotify, YouTube…) ne donne pas le morceau et n'est pas reconnu
 - Deux widgets d'écran d'accueil (Réglages → Widget) : un grand 4×2 avec pochette, titre, artiste et boutons précédent /
   lecture / suivant (il s'adapte aussi en bandeau ou en format haut), et un petit carré 2×2 avec la pochette en plein cadre
   et une barre de commandes flottante. Toucher le fond ramène sur l'écran de lecture

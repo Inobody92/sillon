@@ -174,6 +174,18 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         OpenPlayerRequest.clear()
     }
 
+    // Texte partagé vers l'application (Shazam…) : on ferme ce qui est ouvert et on cherche ce morceau.
+    val sharedQuery by SharedTextRequest.query.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedQuery) {
+        val q = sharedQuery ?: return@LaunchedEffect
+        showSettings = false; showDownloads = false; showQueue = false
+        showEqualizer = false; showProgress = false; showTheme = false; showHidden = false; showTaste = false
+        nowPlaying = false; album = null; playlist = null; artist = null; genre = null
+        tab = 4
+        searchVm.onQueryChange(q)
+        SharedTextRequest.clear()
+    }
+
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
     BackHandler(enabled = showProgress) { showProgress = false }
     BackHandler(enabled = showTheme) { showTheme = false }

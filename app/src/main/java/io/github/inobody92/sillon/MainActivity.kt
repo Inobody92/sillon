@@ -53,6 +53,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: android.content.Intent?) {
+        // Texte partagé vers Sillon (ex. « Partager » dans Shazam) : ouvre la recherche sur ce morceau.
+        if (intent?.action == android.content.Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            intent.action = null   // consommé : une rotation ou un retour ne le rejoue pas
+            val query = io.github.inobody92.sillon.data.searchQueryFromShare(text)
+            if (query != null) io.github.inobody92.sillon.ui.SharedTextRequest.request(query)
+            else android.widget.Toast.makeText(this, "Rien à chercher dans ce texte partagé", android.widget.Toast.LENGTH_LONG).show()
+        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) {
             intent.removeExtra(EXTRA_OPEN_PLAYER)
             io.github.inobody92.sillon.ui.OpenPlayerRequest.request()
