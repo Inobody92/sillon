@@ -111,6 +111,10 @@ Sillon apparaît dans Android Auto. Pour le tester sans voiture, voir [`docs/AND
 Une application installée hors du Play Store demande d'activer « Sources inconnues » dans les paramètres
 développeur d'Android Auto.
 
+Les autres applications du téléphone peuvent seulement piloter la lecture : lecture, pause, titre suivant, volume.
+Le parcours de la bibliothèque est réservé à Sillon, au système et aux applications de Google vérifiées par leur
+certificat (Android Auto, Assistant, Wear OS).
+
 ## Comment ça marche
 
 ```
