@@ -1,6 +1,7 @@
 package io.github.inobody92.sillon.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -9,6 +10,20 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+private const val K_DEVICE = "device_id" // ancien format, en clair
+private const val K_DEVICE_ENC = "device_id_enc"
+
+/**
+ * Lit le device de confiance chiffré. S'il n'existe que dans l'ancien format en clair, le chiffre, efface la valeur en
+ * clair et le renvoie. Séparé de [SecureStore] pour être testé sans le Keystore Android.
+ */
+internal fun loadDeviceId(prefs: SharedPreferences, encrypt: (String) -> String, decrypt: (String) -> String): String? {
+    prefs.getString(K_DEVICE_ENC, null)?.let { enc -> return runCatching { decrypt(enc) }.getOrNull() }
+    val legacy = prefs.getString(K_DEVICE, null) ?: return null
+    prefs.edit().putString(K_DEVICE_ENC, encrypt(legacy)).remove(K_DEVICE).apply()
+    return legacy
+}
 
 /**
  * Stocke les identifiants. Le mot de passe est chiffré en AES-GCM avec une clé
@@ -45,12 +60,7 @@ class SecureStore(context: Context) {
      * Device de confiance (permet de se connecter sans code 2FA) : chiffré comme le mot de passe. Les versions
      * précédentes l'enregistraient en clair : on le reprend une fois, puis on le réenregistre chiffré.
      */
-    private fun loadDeviceId(): String? {
-        prefs.getString(K_DEVICE_ENC, null)?.let { enc -> return runCatching { decrypt(enc) }.getOrNull() }
-        val legacy = prefs.getString(K_DEVICE, null) ?: return null
-        prefs.edit().putString(K_DEVICE_ENC, encrypt(legacy)).remove(K_DEVICE).apply()
-        return legacy
-    }
+    private fun loadDeviceId(): String? = loadDeviceId(prefs, ::encrypt, ::decrypt)
 
     /** Session du NAS (identifiant de session chiffré), pour s'ouvrir sans attendre le réseau. [owner] = adresse + compte. */
     fun saveSession(owner: String, snapshot: SessionSnapshot) {
@@ -144,8 +154,6 @@ class SecureStore(context: Context) {
         const val K_ACCOUNT = "account"
         const val K_PASSWORD = "password"
         const val K_INSECURE = "insecure"
-        const val K_DEVICE = "device_id" // ancien format, en clair
-        const val K_DEVICE_ENC = "device_id_enc"
         const val K_PIN = "pinned_sha256"
         const val K_QC = "quickconnect_id"
         const val K_SESSION = "nas_session"
