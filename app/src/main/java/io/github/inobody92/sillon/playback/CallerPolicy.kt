@@ -95,9 +95,11 @@ object KnownCallers {
         "com.google.android.wearable.app" to setOf(
             "85cd5973541be6f477d847a0bcc6aa2527684b819cd5968529664cb07157b6fe",
         ),
-        // Application Google (Assistant)
+        // Application Google (Assistant) : clé d'origine, et clé après rotation (APK Signature Scheme v3.1,
+        // Android 13 et plus), relevée avec apksigner sur l'application installée.
         "com.google.android.googlequicksearchbox" to setOf(
             "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
+            "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053",
         ),
         // Assistant sur Android Automotive OS
         "com.google.android.carassistant" to setOf(
