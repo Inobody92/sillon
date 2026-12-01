@@ -75,6 +75,8 @@ import java.io.IOException
 class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var castPlayer: Player? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val equalizer = EqualizerEffect()
     private lateinit var tree: LibraryTree
@@ -174,6 +176,36 @@ class PlaybackService : MediaLibraryService() {
                 .collect { (on, gains) -> equalizer.update(on, gains) }
         }
 
+        attachCommonListeners(player)
+
+        // Toucher la notification (ou le lecteur réduit de l'écran verrouillé) ramène dans l'application, sur la lecture.
+        val openApp = android.app.PendingIntent.getActivity(
+            this, 0, io.github.inobody92.sillon.MainActivity.openPlayerIntent(this),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        exoPlayer = player
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback()).setSessionActivity(openApp).build()
+        setUpCast(player)
+        WidgetUpdater(applicationContext, player, scope).start()   // widget de l'écran d'accueil
+
+        restoreQueue(player)
+        refreshLikeButton()
+        // Le cœur de la notification et de la voiture suit l'état « liké » du titre en cours.
+        scope.launch { Likes.state.collect { refreshLikeButton() } }
+        // Pendant la lecture, on mémorise la position toutes les 20 s (un plantage ne fait pas perdre plus).
+        scope.launch {
+            while (true) {
+                delay(20_000)
+                if (player.isPlaying) saveNow(player)
+            }
+        }
+    }
+
+    /**
+     * Écouteurs communs à tous les lecteurs de la session (ExoPlayer sur le téléphone, CastPlayer vers un Chromecast) :
+     * historique, goûts, radio, sauvegarde de la file, minuteur, reconnexion.
+     */
+    private fun attachCommonListeners(player: Player) {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retriedMediaId = null
@@ -245,26 +277,6 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
-
-        // Toucher la notification (ou le lecteur réduit de l'écran verrouillé) ramène dans l'application, sur la lecture.
-        val openApp = android.app.PendingIntent.getActivity(
-            this, 0, io.github.inobody92.sillon.MainActivity.openPlayerIntent(this),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback()).setSessionActivity(openApp).build()
-        WidgetUpdater(applicationContext, player, scope).start()   // widget de l'écran d'accueil
-
-        restoreQueue(player)
-        refreshLikeButton()
-        // Le cœur de la notification et de la voiture suit l'état « liké » du titre en cours.
-        scope.launch { Likes.state.collect { refreshLikeButton() } }
-        // Pendant la lecture, on mémorise la position toutes les 20 s (un plantage ne fait pas perdre plus).
-        scope.launch {
-            while (true) {
-                delay(20_000)
-                if (player.isPlaying) saveNow(player)
-            }
-        }
     }
 
     /**
@@ -272,6 +284,7 @@ class PlaybackService : MediaLibraryService() {
      * pour que l'enchaînement ne dépende plus du réseau et que le NAS ne soit sollicité qu'une fois.
      */
     private fun prefetchNext(player: Player) {
+        if (player !is ExoPlayer) return // vers un Chromecast, c'est lui qui lit : rien à précharger sur le téléphone
         val timeline = player.currentTimeline
         if (timeline.isEmpty) return
         val targets = mutableListOf<MediaItem>()
@@ -440,6 +453,59 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    // --- diffusion vers un Chromecast ------------------------------------------------------
+
+    /**
+     * Prépare le CastPlayer dès que le SDK est prêt. Quand une session Cast démarre, la file passe du lecteur du téléphone à celui
+     * du Chromecast (titre, position et état conservés) ; quand elle s'arrête, elle revient. Sans Play Services : rien ne change.
+     */
+    private fun setUpCast(local: ExoPlayer) {
+        CastSupport.init(applicationContext)
+        CastSupport.whenReady { castContext ->
+            if (session == null) return@whenReady
+            try {
+                val converter = SillonCastConverter(
+                    streamUrl = { id, ext -> activeClient()?.streamUrl(id, ext, AppSettings.currentQuality(applicationContext)) },
+                    coverUrl = { id -> activeClient()?.songCoverUrl(id, withSid = true) },
+                )
+                val cast = androidx.media3.cast.CastPlayer(castContext, converter)
+                castPlayer = cast
+                attachCommonListeners(cast)
+                cast.setSessionAvailabilityListener(object : androidx.media3.cast.SessionAvailabilityListener {
+                    override fun onCastSessionAvailable() = switchPlayer(cast)
+                    override fun onCastSessionUnavailable() = switchPlayer(local)
+                })
+                if (cast.isCastSessionAvailable) switchPlayer(cast)
+            } catch (t: Throwable) {
+                android.util.Log.w("SillonCast", "Diffusion indisponible", t)
+            }
+        }
+    }
+
+    /** Fait passer la session sur [target] en lui transmettant la file, le titre et la position en cours. */
+    private fun switchPlayer(target: Player) {
+        val s = session ?: return
+        val from = s.player
+        if (from === target) return
+        val items = List(from.mediaItemCount) { from.getMediaItemAt(it) }
+        val index = from.currentMediaItemIndex
+        val position = from.currentPosition
+        val playWhenReady = from.playWhenReady && from.playbackState != Player.STATE_ENDED
+        val shuffle = from.shuffleModeEnabled
+        val repeat = from.repeatMode
+        from.stop()
+        from.clearMediaItems()
+        s.player = target
+        target.shuffleModeEnabled = shuffle
+        target.repeatMode = repeat
+        if (items.isNotEmpty()) {
+            target.setMediaItems(items, index.coerceIn(0, items.size - 1), position)
+            target.playWhenReady = playWhenReady
+            target.prepare()
+        }
+        refreshLikeButton()
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -452,10 +518,14 @@ class PlaybackService : MediaLibraryService() {
         equalizer.release()
         prefetchJobs.values.forEach { it.cancel() }
         session?.player?.let { p -> QueueStore.snapshot(p)?.let { QueueStore.write(applicationContext, it) } }
+        castPlayer?.run { (this as? androidx.media3.cast.CastPlayer)?.setSessionAvailabilityListener(null); release() }
+        castPlayer = null
         session?.run {
             player.release()
             release()
         }
+        exoPlayer?.release()
+        exoPlayer = null
         session = null
         scope.cancel()
         super.onDestroy()

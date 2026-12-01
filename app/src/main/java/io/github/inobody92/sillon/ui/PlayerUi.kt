@@ -178,6 +178,7 @@ fun NowPlayingScreen(
             // Affiche l'icône du mode suivant : platine, égaliseur, pochette, puis retour à la platine.
             val next = PlayerVisual.entries[(visual.ordinal + 1) % PlayerVisual.entries.size]
             Row {
+                CastButton()
                 IconButton(onClick = onOpenEqualizer) {
                     Icon(Icons.Filled.Tune, contentDescription = "Égaliseur et préréglages")
                 }

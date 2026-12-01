@@ -71,6 +71,11 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
+        <!-- Diffusion vers un Chromecast (SDK Google Cast) : classe qui donne les réglages du SDK. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="io.github.inobody92.sillon.playback.SillonCastOptionsProvider" />
+
         <!-- Les téléchargements tournent dans un service de premier plan de type « synchronisation de données ». -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

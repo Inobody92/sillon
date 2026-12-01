@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
         io.github.inobody92.sillon.data.DownloadWatch.resume(applicationContext)
         // Le widget se redessine à chaque ouverture : il reflète toujours le dernier état connu.
         lifecycleScope.launch { io.github.inobody92.sillon.widget.Widgets.updateAll(applicationContext) }
+        io.github.inobody92.sillon.playback.CastSupport.init(applicationContext) // diffusion Chromecast (sans effet sans Play Services)
         enableEdgeToEdge()
         setContent {
             val themeMode by AppSettings.theme.collectAsStateWithLifecycle()

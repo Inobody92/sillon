@@ -83,6 +83,10 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp)
+    // Diffusion vers un Chromecast (SDK Google Cast) : initialisée avec précaution, l'application marche sans Play Services.
+    implementation(libs.androidx.media3.cast)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.gms.play.services.cast.framework)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.reorderable)
     implementation(libs.androidx.work.runtime.ktx)

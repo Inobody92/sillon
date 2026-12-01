@@ -87,6 +87,10 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
 **Android Auto**
 - Navigation (radio, albums, artistes, playlists) et lecture dans la voiture, avec le bouton « liker »
 
+**Diffusion**
+- Bouton *Diffuser* dans le lecteur : la file passe sur un **Chromecast** (Google Cast) du réseau, avec le titre et la position en
+  cours, puis revient sur le téléphone à l'arrêt. Pas d'AirPlay sur Android. Sans Google Play Services, le bouton n'apparaît pas
+
 **Connexion**
 - Adresse du NAS ou **ID QuickConnect**, double authentification (appareil de confiance mémorisé)
 - Certificat auto-signé : l'empreinte SHA-256 est affichée pour confirmation puis **épinglée** ; tout autre
@@ -155,6 +159,9 @@ app/src/main/java/io/github/inobody92/sillon/
 - Le mot de passe est chiffré avec une clé non exportable du Keystore Android.
 - Les sauvegardes Android sont désactivées (`allowBackup=false`).
 - L'historique d'écoute reste sur le téléphone.
+- **Diffusion Chromecast** : le SDK Google Cast (Google Play Services) cherche les appareils sur ton réseau local. Il ne sert qu'à
+  la diffusion et n'est initialisé que si Play Services est présent ; Sillon n'envoie rien de plus à Google. Le Chromecast lit
+  lui-même l'adresse de streaming du NAS.
 
 ## Développement
 
@@ -195,6 +202,10 @@ Les applications déjà installées proposent alors la mise à jour au prochain 
 - **Qualité audio** : la conversion en MP3 dépend de la configuration d'Audio Station ; si le NAS ne l'annonce pas,
   les titres sont lus en qualité originale.
 - **Recherche vocale** dans Android Auto : non vérifiée.
+- **Diffusion Chromecast** : non testée sur un appareil réel. Le Chromecast doit pouvoir joindre le NAS et en accepter le certificat :
+  une adresse locale en HTTP, ou un domaine avec un certificat valide, fonctionne ; un certificat auto-signé (épinglé par l'appli) ou
+  une adresse QuickConnect, non. Pendant la diffusion, l'égaliseur du téléphone, le spectre, le widget et le préchargement sont
+  inactifs, et le minuteur « fin du titre » ne s'applique pas (celui par durée, oui).
 - **Édition des tags** : pas encore, l'API correspondante du NAS n'est pas documentée.
 
 ## Licence
