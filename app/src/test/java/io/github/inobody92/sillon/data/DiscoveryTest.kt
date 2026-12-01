@@ -63,12 +63,12 @@ class DiscoveryTest {
             mapOf("queen" to queen),
             albums = mapOf("1" to listOf(
                 alb("10", "The Open Door (Deluxe Edition)", "2026-09-01"), alb("11", "Album Remastered", "2026-09-02"),
-                alb("12", "Les 20 ans (Anniversary Edition)", "2026-09-03"), alb("13", "Budapest (Live)", "2026-10-01"),
+                alb("12", "Les 20 ans (Anniversary Edition)", "2026-09-03"), alb("13", "Budapest (Acte II)", "2026-10-01"),
                 alb("14", "Nouveau", "2026-11-01"),
             )),
         )
         val titles = engine(src).compute(listOf(Seed("Queen", 1.0)), filters).map { it.title }
-        assertEquals(setOf("Budapest (Live)", "Nouveau"), titles.toSet())
+        assertEquals(setOf("Budapest (Acte II)", "Nouveau"), titles.toSet())
         // Possédé sous son titre de base : « Nouveau (Bonus Tracks) » n'est pas proposé.
         val owned = filters.copy(libraryAlbums = setOf(albumKey("Nouveau", "Queen")))
         val src2 = FakeSource(mapOf("queen" to queen), albums = mapOf("1" to listOf(alb("20", "Nouveau (Bonus Tracks)", "2026-11-02"))))
@@ -81,6 +81,13 @@ class DiscoveryTest {
         assertEquals("Album", baseTitle("Album - 2011 Remaster"))
         assertEquals("Sans mention", baseTitle("Sans mention"))
         assertTrue(isReissue("Boy/Girl (Remastered 2008)") && isReissue("Édition Collector") && !isReissue("Budapest"))
+    }
+
+    @Test fun `un concert, un live, une compilation ou un remix n'est pas une nouveaute`() {
+        listOf("Live at Wembley", "Alive 2007 (Live)", "Au Zénith", "À l'Olympia", "En concert", "MTV Unplugged", "Greatest Hits", "The Very Best Of Fav",
+            "Best Of", "Collection 2000-2020", "Remixes", "Sessions acoustiques", "Festival 2026", "World Tour", "Démos").forEach { assertTrue(it, isNonStudio(it)) }
+        // pas de faux positifs sur de vrais titres d'album
+        listOf("Alive", "Neuf", "Délivrance", "Olympiade", "Sessionnel", "Tourment", "Collectionneur", "Festivité", "Livet", "Bercyville", "Aube Neuve").forEach { assertFalse(it, isNonStudio(it)) }
     }
 
     @Test fun `les artistes proches excluent la bibliotheque, les masques et les refuses`() = runBlocking {

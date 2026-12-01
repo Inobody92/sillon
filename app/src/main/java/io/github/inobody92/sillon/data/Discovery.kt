@@ -59,6 +59,22 @@ private val REISSUE = Regex("(?i)\\b(deluxe|remaster(ed)?|remasteris[ée]e?|anni
 /** Une réédition (deluxe, remasterisé, anniversaire…) n'est pas une nouveauté. */
 fun isReissue(title: String) = REISSUE.containsMatchIn(title)
 
+/**
+ * Concerts, lives, compilations, remix… : de la musique qu'on n'a pas forcément téléchargée en prenant la discographie, mais
+ * pas une nouveauté. Deezer date ces albums de leur mise en ligne, pas de l'enregistrement.
+ */
+private val NON_STUDIO = Regex(
+    "(?iu)(?<![\\p{L}\\p{N}])(" + listOf(
+        "live", "en concerts?", "in concert", "en direct", "concerts?", "unplugged", "sessions?", "bootlegs?", "tour", "en public",
+        "olympia", "z[ée]nith", "bercy", "wembley", "madison square garden", "festival", "hellfest", "bataclan", "stade de france", "accor ?arena",
+        "best of", "the very best", "greatest hits", "anthology", "anthologie", "compilation", "collection", "essentials?", "int[ée]grale", "coffret", "box ?set", "les plus grands succ[èe]s",
+        "remix(?:es|ed)?", "instrumentals?", "karaoke", "tribute", "hommage", "d[ée]mos?", "b-?sides?", "rarities", "radio edit",
+    ).joinToString("|") + ")(?![\\p{L}\\p{N}])",
+)
+
+/** Vrai pour un concert, un live, une compilation ou un remix : pas proposé comme nouveauté. */
+fun isNonStudio(title: String) = NON_STUDIO.containsMatchIn(title)
+
 data class DzArtist(val id: String, val name: String, val fans: Long?, val photo: String?)
 data class DzAlbum(val id: String, val title: String, val date: String, val type: String, val cover: String?)
 
@@ -219,7 +235,7 @@ class DiscoveryEngine(private val source: DiscoverySource, private val today: ()
                 val date = runCatching { LocalDate.parse(album.date) }.getOrNull() ?: continue
                 val age = java.time.temporal.ChronoUnit.DAYS.between(date, now)
                 if (age < 0 || age > DiscoveryTuning.RELEASE_DAYS) continue
-                if (isReissue(album.title) || "album:${album.id}" in filters.excluded) continue
+                if (isReissue(album.title) || isNonStudio(album.title) || "album:${album.id}" in filters.excluded) continue
                 // Déjà dans la bibliothèque, y compris sous une autre édition (« Album » et « Album (Deluxe Edition) »).
                 if (albumKey(album.title, dz.name) in filters.libraryAlbums || albumKey(baseTitle(album.title), dz.name) in filters.libraryAlbums) continue
                 // Plus c'est récent et plus l'artiste compte pour toi, plus ça remonte.

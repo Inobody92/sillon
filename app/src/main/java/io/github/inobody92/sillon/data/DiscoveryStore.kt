@@ -55,7 +55,9 @@ object DiscoveryStore {
             if (!file.exists()) return@runCatching
             val json = JSONObject(file.readText())
             val arr = json.optJSONArray("suggestions") ?: JSONArray()
+            // Les concerts, lives et compilations déjà proposés avant le filtre sont retirés.
             val list = List(arr.length()) { Suggestion.fromJson(arr.getJSONObject(it)) }.filterNotNull()
+                .filterNot { it.kind == SuggestionKind.NEW_RELEASE && isNonStudio(it.title) }
             _state.value = DiscoveryState(json.stringOrNull("date"), list)
             Log.d("SillonDiscovery", "relues : " + list.joinToString { "${it.title}(album=${it.albumId})" })
             json.optJSONObject("dismissed")?.let { o -> o.keys().forEach { dismissed[it] = o.getLong(it) } }
