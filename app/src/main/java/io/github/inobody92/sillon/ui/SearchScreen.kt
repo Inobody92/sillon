@@ -1,6 +1,14 @@
 package io.github.inobody92.sillon.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.History
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import io.github.inobody92.sillon.data.SearchHistory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -171,6 +179,13 @@ fun SearchScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val index by LibraryIndex.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { SearchHistory.init(context) }
+    val history by SearchHistory.items.collectAsStateWithLifecycle()
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    // Une recherche entre dans l'historique quand on la valide au clavier ou qu'on ouvre l'un de ses résultats.
+    val recordSearch = { SearchHistory.record(state.query) }
     val emptyHub = remember { MutableStateFlow(DownloadHubState()) }
     val remote by (hub?.state ?: emptyHub).collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf<RemoteArtist?>(null) }
@@ -211,7 +226,9 @@ fun SearchScreen(
                     }
                 },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { recordSearch(); focusManager.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().padding(16.dp).onFocusChanged { focused = it.isFocused },
             )
             if (index.building && !index.ready) {
                 Text(
@@ -223,6 +240,23 @@ fun SearchScreen(
             }
             Box(Modifier.fillMaxSize()) {
                 when {
+                    // Champ touché et vide : les dernières recherches.
+                    focused && state.query.isBlank() && history.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                        item(key = "h-history") { SectionTitle("Recherches récentes") }
+                        items(history, key = { "hist/$it" }) { q ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { vm.onQueryChange(q) }.padding(start = 16.dp, top = 2.dp, bottom = 2.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(q, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconButton(onClick = { SearchHistory.remove(q) }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Retirer « $q » de l'historique", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
                     state.error != null -> Text(
                         state.error!!,
                         color = MaterialTheme.colorScheme.error,
@@ -249,7 +283,7 @@ fun SearchScreen(
                             item(key = "h-artists") { SectionTitle("Artistes") }
                             items(state.artists, key = { "ar/${it.name}" }) { artist ->
                                 Row(
-                                    Modifier.fillMaxWidth().clickable { onOpenArtist(artist.name) }
+                                    Modifier.fillMaxWidth().clickable { recordSearch(); onOpenArtist(artist.name) }
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -263,7 +297,7 @@ fun SearchScreen(
                             item(key = "h-albums") { SectionTitle("Albums") }
                             items(state.albums, key = { "a/${it.albumArtist}/${it.name}" }) { album ->
                                 Row(
-                                    Modifier.fillMaxWidth().clickable { onOpenAlbum(album) }
+                                    Modifier.fillMaxWidth().clickable { recordSearch(); onOpenAlbum(album) }
                                         .padding(horizontal = 16.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -292,7 +326,7 @@ fun SearchScreen(
                             items(state.songs, key = { "s/${it.id}" }) { song ->
                                 SongSearchRow(
                                     song, client, imageLoader,
-                                    onClick = { onPlaySong(song) },
+                                    onClick = { recordSearch(); onPlaySong(song) },
                                     onPlayNext = { onPlayNext(song) },
                                     onAddToQueue = { onAddToQueue(song) },
                                     onAddToPlaylist = { onAddToPlaylist(song) },
