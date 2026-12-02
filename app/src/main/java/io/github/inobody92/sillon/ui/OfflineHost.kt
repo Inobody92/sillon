@@ -3,11 +3,14 @@ package io.github.inobody92.sillon.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +18,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +44,12 @@ fun OfflineHost(playerViewModel: PlayerViewModel, onRetry: () -> Unit) {
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    // Parcourir les téléchargements : 0 = collections, 1 = artistes, 2 = albums ; l'artiste et l'album ouverts s'y superposent.
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
+    val overlay = nowPlaying || showQueue || showEqualizer
+    val play: (List<io.github.inobody92.sillon.data.Song>, Int) -> Unit = { songs, index -> player.play(null, songs, index) }
 
     val openRequest by OpenPlayerRequest.pending.collectAsStateWithLifecycle()
     LaunchedEffect(openRequest) {
@@ -52,6 +62,8 @@ fun OfflineHost(playerViewModel: PlayerViewModel, onRetry: () -> Unit) {
         OpenPlayerRequest.clear()
     }
 
+    BackHandler(enabled = openAlbum != null && !overlay) { openAlbum = null }
+    BackHandler(enabled = openAlbum == null && openArtist != null && !overlay) { openArtist = null }
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
     BackHandler(enabled = showQueue && !showEqualizer) { showQueue = false }
     BackHandler(enabled = nowPlaying && !showQueue && !showEqualizer) { nowPlaying = false }
@@ -59,20 +71,41 @@ fun OfflineHost(playerViewModel: PlayerViewModel, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                DownloadsScreen(
-                    client = null,
-                    onClose = null,
-                    onRetry = onRetry,
-                    onPlay = { songs, index -> player.play(null, songs, index) },
-                    onMessage = {},
-                )
+                val album = openAlbum
+                val artist = openArtist
+                when {
+                    album != null -> OfflineAlbumScreen(album, onBack = { openAlbum = null }, onPlay = play)
+                    tab == 1 && artist != null -> OfflineArtistScreen(artist, onBack = { openArtist = null }, onOpenAlbum = { openAlbum = it }, onPlay = play)
+                    tab == 1 -> OfflineArtistsTab(onOpenArtist = { openArtist = it })
+                    tab == 2 -> OfflineAlbumsTab(onOpenAlbum = { openAlbum = it })
+                    else -> DownloadsScreen(
+                        client = null,
+                        onClose = null,
+                        onRetry = onRetry,
+                        onPlay = play,
+                        onMessage = {},
+                    )
+                }
             }
             Surface(tonalElevation = 3.dp) {
                 Column {
                     if (playerUi.hasItem) {
                         MiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
                     }
-                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                    NavigationBar {
+                        listOf(
+                            Triple("Téléchargés", Icons.Filled.Download, 0),
+                            Triple("Artistes", Icons.Filled.Person, 1),
+                            Triple("Albums", Icons.Filled.Album, 2),
+                        ).forEach { (label, icon, index) ->
+                            NavigationBarItem(
+                                selected = tab == index,
+                                onClick = { tab = index; openArtist = null; openAlbum = null },
+                                icon = { Icon(icon, contentDescription = null) },
+                                label = { FitLabel(label) },
+                            )
+                        }
+                    }
                 }
             }
         }

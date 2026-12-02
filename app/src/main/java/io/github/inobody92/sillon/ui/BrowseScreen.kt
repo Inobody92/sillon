@@ -75,8 +75,8 @@ class BrowseViewModel(private val client: SynoClient) : ViewModel() {
                     a.await() to g.await()
                 }
                 BrowseState(
-                    artists = artists.sortedBy { it.name.lowercase() },
-                    genres = genres,
+                    artists = artists.sortedBy { sortKey(it.name) },
+                    genres = genres.sortedBy { sortKey(it.name) },
                     loading = false,
                 )
             } catch (e: Exception) {
@@ -115,77 +115,16 @@ fun BrowseScreen(
                         TextButton(onClick = vm::load) { Text("Réessayer") }
                     }
                     state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    mode == 0 -> NameList(state.artists.map { it.name }, onOpenArtist)
-                    else -> NameList(state.genres.map { it.name }, onOpenGenre)
-                }
-            }
-        }
-    }
-}
-
-/** Liste alphabétique avec un en-tête par initiale. */
-@Composable
-private fun NameList(names: List<String>, onClick: (String) -> Unit) {
-    if (names.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Rien à afficher", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
-    val rows = remember(names) { buildRows(names) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(rows, key = { it.key }) { row ->
-            when (row) {
-                is BrowseRow.Header -> Text(
-                    row.letter,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                )
-                is BrowseRow.Item -> Row(
-                    Modifier.fillMaxWidth().clickable { onClick(row.name) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(40.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                row.name.firstOrNull()?.uppercase().orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
+                    mode == 0 -> {
+                        val items = remember(state.artists) { state.artists.map { IndexItem(it.name, it.name) } }
+                        IndexedList(items, "Rechercher un artiste…", "Rien à afficher", onClick = { onOpenArtist(it.id) })
                     }
-                    Text(row.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else -> {
+                        val items = remember(state.genres) { state.genres.map { IndexItem(it.name, it.name) } }
+                        IndexedList(items, "Rechercher un genre…", "Rien à afficher", onClick = { onOpenGenre(it.id) })
+                    }
                 }
             }
         }
     }
-}
-
-private sealed interface BrowseRow {
-    val key: String
-
-    data class Header(val letter: String) : BrowseRow {
-        override val key get() = "h/$letter"
-    }
-
-    data class Item(val name: String, val index: Int) : BrowseRow {
-        override val key get() = "i/$index/$name"
-    }
-}
-
-private fun buildRows(names: List<String>): List<BrowseRow> {
-    val rows = mutableListOf<BrowseRow>()
-    var last = ""
-    names.forEachIndexed { index, name ->
-        val first = name.firstOrNull()?.uppercaseChar()
-        val letter = if (first != null && first.isLetter()) first.toString() else "#"
-        if (letter != last) {
-            rows += BrowseRow.Header(letter)
-            last = letter
-        }
-        rows += BrowseRow.Item(name, index)
-    }
-    return rows
 }
