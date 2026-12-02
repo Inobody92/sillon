@@ -23,6 +23,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -331,6 +332,14 @@ private fun UpdateSection() {
     ) { Text(if (checking) "Vérification…" else "Vérifier maintenant") }
     status?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+    var showNotes by remember { mutableStateOf(false) }
+    TextButton(onClick = { showNotes = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Voir les nouveautés") }
+    if (showNotes) {
+        io.github.inobody92.sillon.ui.WhatsNewDialog(
+            io.github.inobody92.sillon.data.WhatsNew.entries.take(io.github.inobody92.sillon.data.WhatsNew.MAX_SHOWN),
+            onDismiss = { showNotes = false },
+        )
     }
 }
 

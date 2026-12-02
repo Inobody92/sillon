@@ -36,6 +36,7 @@ import io.github.inobody92.sillon.ui.MainViewModel
 import io.github.inobody92.sillon.ui.PlayerViewModel
 import io.github.inobody92.sillon.ui.SillonTheme
 import io.github.inobody92.sillon.ui.UpdatePrompt
+import io.github.inobody92.sillon.ui.WhatsNewPrompt
 
 class MainActivity : ComponentActivity() {
 
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
             val accent by AppSettings.accent.collectAsStateWithLifecycle()
             SillonTheme(dark, dynamicColors = dynamic, accent = accent) {
                 UpdatePrompt()
+                WhatsNewPrompt()
                 Surface(Modifier.fillMaxSize()) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     when (val s = state) {
