@@ -98,6 +98,13 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
 - Bouton *Diffuser* dans le lecteur : la file passe sur un **Chromecast** (Google Cast) du réseau, avec le titre et la position en
   cours, puis revient sur le téléphone à l'arrêt. Pas d'AirPlay sur Android. Sans Google Play Services, le bouton n'apparaît pas
 
+**Écrans larges et écran de veille**
+- Mise en page selon la place disponible, pas selon l'orientation : sur l'écran intérieur d'un **pliable** (presque carré) ou une tablette,
+  la navigation passe sur le côté, le lecteur et l'égaliseur se mettent sur deux colonnes. Plier ou déplier n'interrompt pas la lecture
+- **Écran de veille** : *Réglages › Affichage › Économiseur d'écran › Sillon* — pendant la charge ou sur un dock, la platine tourne en
+  plein écran sur fond noir, avec le titre et l'artiste. Aucune commande (un toucher quitte), et le contenu dérive lentement pour ne pas
+  marquer un écran OLED
+
 **Connexion**
 - Adresse du NAS ou **ID QuickConnect**, double authentification (appareil de confiance mémorisé)
 - Certificat auto-signé : l'empreinte SHA-256 est affichée pour confirmation puis **épinglée** ; tout autre
@@ -213,6 +220,8 @@ Les applications déjà installées proposent alors la mise à jour au prochain 
   une adresse locale en HTTP, ou un domaine avec un certificat valide, fonctionne ; un certificat auto-signé (épinglé par l'appli) ou
   une adresse QuickConnect, non. Pendant la diffusion, l'égaliseur du téléphone, le spectre, le widget et le préchargement sont
   inactifs, et le minuteur « fin du titre » ne s'applique pas (celui par durée, oui).
+- **Mise en page sur pliable** : vérifiée sur l'émulateur Pixel 10 Pro Fold (écran intérieur), pas sur un Galaxy Fold réel. Écran de
+  veille : vérifié sur émulateur ; la rotation du disque et l'étiquette (pochette) n'ont pas été observées avec une vraie bibliothèque.
 - **Édition des tags** : pas encore, l'API correspondante du NAS n'est pas documentée.
 
 ## Licence

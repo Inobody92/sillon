@@ -35,6 +35,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Écran de veille (Réglages › Affichage › Économiseur d'écran) : la platine vinyle en plein écran pendant la charge. -->
+        <service
+            android:name=".dream.SillonDream"
+            android:exported="true"
+            android:label="Sillon"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <!-- Widget de lecture (pochette, titre, boutons) pour l'écran d'accueil. -->
         <receiver
             android:name=".widget.SillonWidgetReceiver"
