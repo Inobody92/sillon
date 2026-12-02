@@ -65,6 +65,8 @@ fun AlphabetRail(present: Set<String>, onLetter: (String) -> Unit, modifier: Mod
                 Text(
                     l,
                     fontSize = 11.sp,
+                    // Sans hauteur de ligne explicite, chaque lettre hérite de 24 sp : 27 lettres débordent d'une zone peu haute.
+                    lineHeight = 14.sp,
                     fontWeight = if (l in present) FontWeight.Medium else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.alpha(if (l in present) 1f else 0.3f),
