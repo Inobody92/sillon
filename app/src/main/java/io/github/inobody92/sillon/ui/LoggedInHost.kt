@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -342,7 +340,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         showMessage(if (count == 1) "1 titre $where" else "$count titres $where")
 
     Box(Modifier.fillMaxSize()) {
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val landscape = rememberWindowShape().sideBySide
         val destinations = listOf(
             Triple("Accueil", Icons.Filled.Home, 0),
             Triple("Albums", Icons.Filled.Album, 1),
@@ -351,7 +349,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             Triple("Recherche", Icons.Filled.Search, 4),
         )
         Row(Modifier.fillMaxSize()) {
-          // Paysage : la hauteur est comptée, la navigation passe sur le côté au lieu de la barre du bas.
+          // Paysage ou écran large (intérieur d'un pliable) : la navigation passe sur le côté au lieu de la barre du bas.
           if (landscape) {
             NavigationRail {
                 Spacer(Modifier.weight(1f))

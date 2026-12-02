@@ -1,9 +1,9 @@
 package io.github.inobody92.sillon.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -166,7 +166,7 @@ fun NowPlayingScreen(
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscape = rememberWindowShape().sideBySide
     val visual by AppSettings.playerVisual.collectAsStateWithLifecycle()
 
     // Les morceaux de l'écran sont définis une fois et assemblés en portrait (une colonne) ou en paysage (deux colonnes).
@@ -359,13 +359,15 @@ fun NowPlayingScreen(
 
     Surface(Modifier.fillMaxSize()) {
         if (landscape) {
-            // Paysage : le visuel carré prend toute la hauteur à gauche, les commandes s'empilent à droite.
+            // Côte à côte : le visuel carré à gauche (la plus grande taille qui tient dans sa moitié), les commandes à droite.
             Row(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
             ) {
-                Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                    visualBlock(Modifier.fillMaxSize())
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(minOf(maxWidth, maxHeight)), contentAlignment = Alignment.Center) {
+                        visualBlock(Modifier.fillMaxSize())
+                    }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                     topBar()
@@ -376,22 +378,27 @@ fun NowPlayingScreen(
                 }
             }
         } else {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                topBar()
-                Spacer(Modifier.weight(0.5f))
-                visualBlock(Modifier)
-                Spacer(Modifier.height(24.dp))
-                titleBlock()
-                Spacer(Modifier.weight(0.4f))
-                seekBlock()
-                Spacer(Modifier.weight(0.6f))
-                transportBlock()
-                Spacer(Modifier.weight(0.5f))
-                optionsBlock()
-                Spacer(Modifier.weight(0.4f))
+            // Empilé : le visuel ne dépasse jamais 45 % de la hauteur, sinon les commandes sortent de l'écran sur une fenêtre peu haute
+            // (écran partagé, tablette) ; la colonne est centrée et plafonnée en largeur sur les fenêtres larges.
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                val side = minOf(maxWidth - 48.dp, maxHeight * 0.45f)
+                Column(
+                    Modifier.fillMaxHeight().widthIn(max = 560.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    topBar()
+                    Spacer(Modifier.weight(0.5f))
+                    Box(Modifier.size(side)) { visualBlock(Modifier.fillMaxSize()) }
+                    Spacer(Modifier.height(24.dp))
+                    titleBlock()
+                    Spacer(Modifier.weight(0.4f))
+                    seekBlock()
+                    Spacer(Modifier.weight(0.6f))
+                    transportBlock()
+                    Spacer(Modifier.weight(0.5f))
+                    optionsBlock()
+                    Spacer(Modifier.weight(0.4f))
+                }
             }
         }
     }
