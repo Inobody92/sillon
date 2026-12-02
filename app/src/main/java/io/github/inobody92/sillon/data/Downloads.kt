@@ -48,6 +48,19 @@ object Downloads {
         schedule(context)
     }
 
+    /** Épingle tous les titres d'un artiste. Renvoie leur nombre ; lève une erreur s'il n'y en a aucun. */
+    suspend fun pinArtist(context: Context, client: SynoClient, artist: String): Int {
+        val songs = client.songsByArtist(artist)
+        if (songs.isEmpty()) throw IOException("Aucun titre pour $artist")
+        OfflineStore.init(context)
+        OfflineStore.pin(
+            OfflineCollection(OfflineStore.artistKey(artist), "artist", artist, "Artiste", songs.map { it.id }),
+            songs,
+        )
+        schedule(context)
+        return songs.size
+    }
+
     fun unpin(context: Context, collectionId: String) {
         OfflineStore.init(context)
         OfflineStore.unpin(collectionId)

@@ -157,11 +157,12 @@ fun DownloadsScreen(
                         val songs = state.downloadedSongs(c)
                         if (songs.isEmpty()) onMessage("Rien de téléchargé pour l'instant") else onPlay(songs, 0)
                     },
-                    onSync = if (client != null && c.type == "playlist") {
+                    onSync = if (client != null && (c.type == "playlist" || c.type == "artist")) {
                         {
                             scope.launch {
                                 try {
-                                    Downloads.pinPlaylist(context, client, Playlist(c.id.removePrefix("playlist:"), c.name))
+                                    if (c.type == "artist") Downloads.pinArtist(context, client, c.name)
+                                    else Downloads.pinPlaylist(context, client, Playlist(c.id.removePrefix("playlist:"), c.name))
                                     onMessage("« ${c.name} » mise à jour")
                                 } catch (e: Exception) {
                                     onMessage(e.message ?: "Mise à jour impossible")

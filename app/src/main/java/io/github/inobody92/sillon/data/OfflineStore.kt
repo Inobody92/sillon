@@ -78,6 +78,9 @@ object OfflineStore {
 
     fun playlistKey(playlistId: String) = "playlist:$playlistId"
 
+    /** Tous les titres d'un artiste : une collection comme un album, identifiée par son nom. */
+    fun artistKey(artist: String) = "artist:$artist"
+
     // --- fichiers ---------------------------------------------------------------------
 
     private fun safe(id: String) = id.replace(Regex("[^A-Za-z0-9_.-]"), "_")

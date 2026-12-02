@@ -36,6 +36,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
@@ -298,6 +303,18 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         }
     }
 
+    /** Télécharge (ou, si c'est déjà fait, supprime le téléchargement de) tous les titres d'un artiste. */
+    fun startArtistDownload(name: String) {
+        scope.launch {
+            try {
+                val count = Downloads.pinArtist(context, client, name)
+                showMessage("$count titre${if (count > 1) "s" else ""} · ${downloadStartMessage().replaceFirstChar { it.lowercase() }}")
+            } catch (e: Exception) {
+                showMessage(e.message ?: "Téléchargement impossible")
+            }
+        }
+    }
+
     /** Lance tous les titres d'un artiste (chargés à la demande). */
     fun playArtist(name: String, shuffle: Boolean) {
         scope.launch {
@@ -401,9 +418,14 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             artist = name,
                             onBack = { artist = null },
                             header = {
-                                Row(
+                                val offline by OfflineStore.state.collectAsStateWithLifecycle()
+                                val pinned = offline.collection(OfflineStore.artistKey(name))
+                                var confirmRemove by remember { mutableStateOf(false) }
+                                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                androidx.compose.foundation.layout.FlowRow(
                                     Modifier.padding(bottom = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Button(onClick = { playArtist(name, shuffle = false) }) {
                                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -415,6 +437,24 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                                         Spacer(Modifier.width(8.dp))
                                         Text("Aléatoire")
                                     }
+                                    OutlinedButton(onClick = { if (pinned != null) confirmRemove = true else startArtistDownload(name) }) {
+                                        Icon(if (pinned != null) Icons.Filled.DownloadDone else Icons.Filled.Download, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (pinned != null) "Téléchargé ${offline.downloadedCount(pinned)}/${pinned.songIds.size}" else "Télécharger")
+                                    }
+                                }
+                                if (confirmRemove) {
+                                    AlertDialog(
+                                        onDismissRequest = { confirmRemove = false },
+                                        title = { Text("Supprimer le téléchargement ?") },
+                                        text = { Text("Les titres de $name seront effacés de ce téléphone (ceux d'un album ou d'une playlist téléchargés par ailleurs sont conservés). Ils restent sur le NAS.") },
+                                        confirmButton = {
+                                            TextButton(onClick = { confirmRemove = false; Downloads.unpin(context, OfflineStore.artistKey(name)); showMessage("Téléchargement supprimé") }) {
+                                                Text("Supprimer", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        },
+                                        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler") } },
+                                    )
                                 }
                             },
                         )

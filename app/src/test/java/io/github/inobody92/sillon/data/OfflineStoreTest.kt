@@ -55,6 +55,25 @@ class OfflineStoreTest {
         assertEquals(listOf(a), OfflineStore.state.value.downloadedSongs(OfflineStore.state.value.collection("c1")!!))
     }
 
+    @Test fun supprimerUnArtisteGardeLesTitresDUnAlbumTelechargeParAilleurs() {
+        val a = song("a", "Album 1")
+        val b = song("b", "Album 2")
+        OfflineStore.pin(OfflineCollection(OfflineStore.artistKey("Artiste"), "artist", "Artiste", "Artiste", listOf("a", "b")), listOf(a, b))
+        OfflineStore.pin(collection("album:Artiste|Album 1", a), listOf(a))
+        download(a)
+        download(b)
+        assertEquals(2, OfflineStore.state.value.downloadedSongs(OfflineStore.state.value.collection(OfflineStore.artistKey("Artiste"))!!).size)
+        OfflineStore.unpin(OfflineStore.artistKey("Artiste"))
+        assertNotNull(OfflineStore.file("a")) // l'album en a encore besoin
+        assertNull(OfflineStore.file("b")) // plus personne
+        assertFalse(OfflineStore.state.value.isPinned(OfflineStore.artistKey("Artiste")))
+    }
+
+    @Test fun laCleDUnArtisteNeSeConfondPasAvecCelleDUnAlbumOuDUnePlaylist() {
+        assertEquals("artist:Nirvana", OfflineStore.artistKey("Nirvana"))
+        assertFalse(OfflineStore.artistKey("x") == OfflineStore.playlistKey("x"))
+    }
+
     @Test fun unTitrePartageEntreDeuxCollectionsSurvitALaSuppressionDeLUne() {
         val a = song("a")
         val b = song("b")

@@ -81,7 +81,8 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
   sont garantis pour toute couleur
 
 **Hors-ligne**
-- Albums, playlists et titres likés téléchargeables (Wi-Fi uniquement par défaut), lecture sans le NAS,
+- Albums, playlists, titres likés et **tous les titres d'un artiste** (bouton *Télécharger* de sa page, à côté de Lecture et
+  Aléatoire ; mise à jour depuis l'écran Téléchargés) téléchargeables (Wi-Fi uniquement par défaut), lecture sans le NAS,
   mise à jour automatique des playlists téléchargées, gestion de l'espace
 - Sans le NAS, trois onglets : **Téléchargés** (les collections), **Artistes** et **Albums** (tout ce qui est sur le téléphone, par
   artiste puis par album, avec recherche et ascenseur de lettres), pour s'y retrouver quand on télécharge beaucoup
