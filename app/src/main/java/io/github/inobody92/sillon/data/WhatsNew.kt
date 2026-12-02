@@ -2,9 +2,16 @@ package io.github.inobody92.sillon.data
 
 import android.content.Context
 
-data class WhatsNewItem(val title: String, val text: String)
+/** Pictogramme d'une nouveauté ; l'interface choisit l'icône correspondante. */
+enum class WhatsNewIcon { CAST, DOWNLOAD, OFFLINE, ALPHABET, FOLDABLE, VINYL, HISTORY, PASSWORD, DISCOVER }
 
-data class WhatsNewEntry(val version: String, val items: List<WhatsNewItem>)
+data class WhatsNewItem(val title: String, val text: String, val icon: WhatsNewIcon = WhatsNewIcon.DISCOVER)
+
+/**
+ * [withPrevious] : quand cette entrée est annoncée, celle de la version d'avant l'est aussi, même si elle a déjà été vue. Pour la
+ * première version qui porte cette fenêtre : la version précédente n'a jamais pu l'annoncer.
+ */
+data class WhatsNewEntry(val version: String, val items: List<WhatsNewItem>, val withPrevious: Boolean = false)
 
 /**
  * « Nouveautés » : notes rédigées à la main pour l'utilisateur (pas les notes générées de GitHub, qui sont une liste de commits).
@@ -19,17 +26,25 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
-            "1.9.0",
+            "1.9.1",
             listOf(
-                WhatsNewItem("Diffusion Chromecast", "Un bouton dans le lecteur envoie la file sur un Chromecast du réseau."),
-                WhatsNewItem("Télécharger un artiste", "Sur la page d'un artiste, « Télécharger » copie tous ses titres sur le téléphone, à côté de Lecture et Aléatoire."),
-                WhatsNewItem("Hors ligne mieux rangé", "Le mode hors ligne a maintenant des onglets Artistes et Albums, pour s'y retrouver même avec beaucoup de titres téléchargés."),
-                WhatsNewItem("Artistes : recherche et lettres", "Une barre de recherche et un défileur alphabétique à droite pour sauter directement à une lettre."),
-                WhatsNewItem("Pliables et tablettes", "La mise en page s'adapte à la place disponible : navigation sur le côté, lecteur et égaliseur sur deux colonnes."),
-                WhatsNewItem("Écran de veille", "Pendant la charge, la platine vinyle tourne en plein écran. À activer dans Réglages › Affichage › Économiseur d'écran › Sillon."),
-                WhatsNewItem("Recherche : historique", "Les 5 dernières recherches s'affichent quand tu touches le champ."),
-                WhatsNewItem("Mot de passe visible", "Un œil sur l'écran de connexion pour afficher ou masquer le mot de passe."),
-                WhatsNewItem("Découvertes plus propres", "Les concerts, lives, compilations et remix ne sont plus proposés comme nouveautés."),
+                WhatsNewItem("Nouveautés à chaque mise à jour", "Cette fenêtre s'ouvre une fois après une mise à jour. Retrouve-la dans Réglages › Mises à jour.", WhatsNewIcon.DISCOVER),
+            ),
+            withPrevious = true, // la 1.9.0 n'avait pas cette fenêtre : on la rattrape ici
+        ),
+        WhatsNewEntry(
+            "1.9.0",
+            // Les plus marquantes d'abord : la fenêtre n'en montre d'abord que quelques-unes (le reste est derrière « Tout voir »).
+            listOf(
+                WhatsNewItem("Télécharger un artiste", "Un bouton sur sa page copie tous ses titres sur le téléphone.", WhatsNewIcon.DOWNLOAD),
+                WhatsNewItem("Hors ligne mieux rangé", "Onglets Artistes et Albums pour les titres téléchargés.", WhatsNewIcon.OFFLINE),
+                WhatsNewItem("Diffusion Chromecast", "Envoie la file du lecteur sur un Chromecast du réseau.", WhatsNewIcon.CAST),
+                WhatsNewItem("Écran de veille", "La platine tourne en plein écran pendant la charge (Réglages › Affichage).", WhatsNewIcon.VINYL),
+                WhatsNewItem("Pliables et tablettes", "Navigation sur le côté, lecteur et égaliseur sur deux colonnes.", WhatsNewIcon.FOLDABLE),
+                WhatsNewItem("Artistes : recherche et lettres", "Une barre de recherche et un défileur alphabétique.", WhatsNewIcon.ALPHABET),
+                WhatsNewItem("Recherche : historique", "Les 5 dernières recherches quand tu touches le champ.", WhatsNewIcon.HISTORY),
+                WhatsNewItem("Mot de passe visible", "Un œil sur l'écran de connexion pour l'afficher ou le masquer.", WhatsNewIcon.PASSWORD),
+                WhatsNewItem("Découvertes plus propres", "Plus de concerts, lives ni compilations proposés comme nouveautés.", WhatsNewIcon.DISCOVER),
             ),
         ),
     )
@@ -43,7 +58,23 @@ object WhatsNew {
             lastSeen == null -> entries
             else -> entries.indexOfFirst { it.version == lastSeen }.let { i -> if (i < 0) entries.take(1) else entries.take(i) }
         }
-        return newer.take(max)
+        // Une entrée « withPrevious » entraîne la suivante (la version d'avant), même déjà vue.
+        val last = newer.lastOrNull()
+        val withOlder = if (last != null && last.withPrevious) entries.getOrNull(entries.indexOf(last) + 1)?.let { newer + it } ?: newer else newer
+        return withOlder.take(max)
+    }
+
+    /** Les [max] premières nouveautés, toutes versions confondues, dans l'ordre ; les versions sans nouveauté retenue disparaissent. */
+    fun compact(entries: List<WhatsNewEntry>, max: Int): List<WhatsNewEntry> {
+        var left = max
+        val out = mutableListOf<WhatsNewEntry>()
+        for (e in entries) {
+            if (left <= 0) break
+            val items = e.items.take(left)
+            left -= items.size
+            out += e.copy(items = items)
+        }
+        return out
     }
 
     /**
