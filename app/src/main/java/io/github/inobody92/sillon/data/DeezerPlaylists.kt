@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Une playlist publique de Deezer. */
-data class DzPlaylist(val id: String, val title: String, val trackCount: Int?, val cover: String?, val owner: String?)
+data class DzPlaylist(val id: String, val title: String, val trackCount: Int?, val cover: String?, val owner: String?, /** « Titres favoris » d'un compte. */ val loved: Boolean = false)
 
 /** Un titre d'une playlist Deezer ; [id] est celui que le serveur de téléchargement comprend. */
 data class DzTrack(val id: String, val title: String, val artist: String, val album: String)
@@ -27,6 +27,7 @@ internal fun parseDzPlaylist(o: JSONObject?): DzPlaylist? {
         trackCount = if (o.has("nb_tracks") && !o.isNull("nb_tracks")) o.optInt("nb_tracks") else null,
         cover = o.stringOrNull("picture_medium"),
         owner = owner,
+        loved = o.optBoolean("is_loved_track", false),
     )
 }
 
@@ -100,15 +101,30 @@ fun matchPlaylist(tracks: List<DzTrack>, local: List<Song>): PlaylistMatch {
  * Une importation en attente : on attend que les titres demandés arrivent dans la bibliothèque pour créer la playlist.
  * [taskNumbers] : numéros des tâches du serveur lancées pour cette importation (vide pour une ancienne importation).
  */
-data class PendingImport(val name: String, val tracks: List<DzTrack>, val requestedAt: Long, val taskNumbers: List<Int> = emptyList())
+data class PendingImport(
+    val name: String,
+    val tracks: List<DzTrack>,
+    val requestedAt: Long,
+    val taskNumbers: List<Int> = emptyList(),
+    /** [ImportKind.LIKES] : les titres arrivés sont ajoutés aux « Titres likés » au lieu de former une playlist. */
+    val kind: ImportKind = ImportKind.PLAYLIST,
+)
+
+enum class ImportKind { PLAYLIST, LIKES }
 
 /** Importations en attente, conservées sur l'appareil : elles survivent à la fermeture de l'application. */
-class PlaylistImports(private val prefs: SharedPreferences) {
+interface ImportStore {
+    fun all(): List<PendingImport>
+    fun add(item: PendingImport)
+    fun remove(item: PendingImport)
+}
+
+class PlaylistImports(private val prefs: SharedPreferences) : ImportStore {
 
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences("playlist_imports", Context.MODE_PRIVATE))
 
     @Synchronized
-    fun all(): List<PendingImport> = try {
+    override fun all(): List<PendingImport> = try {
         val arr = JSONArray(prefs.getString(KEY, "[]"))
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -121,6 +137,7 @@ class PlaylistImports(private val prefs: SharedPreferences) {
                 },
                 requestedAt = o.optLong("at"),
                 taskNumbers = o.optJSONArray("tasks")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty(),
+                kind = if (o.optString("kind") == "likes") ImportKind.LIKES else ImportKind.PLAYLIST,
             )
         }
     } catch (_: Exception) {
@@ -128,16 +145,18 @@ class PlaylistImports(private val prefs: SharedPreferences) {
     }
 
     @Synchronized
-    fun add(item: PendingImport) = save(all().filterNot { it.name == item.name && it.requestedAt == item.requestedAt } + item)
+    override fun add(item: PendingImport) = save(all().filterNot { it.sameAs(item) } + item)
 
     @Synchronized
-    fun remove(item: PendingImport) = save(all().filterNot { it.name == item.name && it.requestedAt == item.requestedAt })
+    override fun remove(item: PendingImport) = save(all().filterNot { it.sameAs(item) })
+
+    private fun PendingImport.sameAs(o: PendingImport) = name == o.name && requestedAt == o.requestedAt && kind == o.kind
 
     private fun save(items: List<PendingImport>) {
         val arr = JSONArray()
         items.forEach { p ->
             arr.put(
-                JSONObject().put("name", p.name).put("at", p.requestedAt).put("tasks", JSONArray(p.taskNumbers)).put(
+                JSONObject().put("name", p.name).put("at", p.requestedAt).put("kind", if (p.kind == ImportKind.LIKES) "likes" else "playlist").put("tasks", JSONArray(p.taskNumbers)).put(
                     "tracks",
                     JSONArray().also { ta ->
                         p.tracks.forEach { t -> ta.put(JSONObject().put("id", t.id).put("title", t.title).put("artist", t.artist).put("album", t.album)) }

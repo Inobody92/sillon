@@ -59,7 +59,25 @@ import io.github.inobody92.sillon.data.DownloadServerException
 import io.github.inobody92.sillon.data.LibraryIndex
 import io.github.inobody92.sillon.data.DeezerSource
 import io.github.inobody92.sillon.data.DownloadRequest
+import io.github.inobody92.sillon.data.AccountPlan
+import io.github.inobody92.sillon.data.AccountRunSummary
+import io.github.inobody92.sillon.data.AccountData
+import io.github.inobody92.sillon.data.ACCOUNT_MAX_TRACKS
+import io.github.inobody92.sillon.data.DownloadSender
 import io.github.inobody92.sillon.data.DzPlaylist
+import io.github.inobody92.sillon.data.ImportKind
+import io.github.inobody92.sillon.data.Likes
+import io.github.inobody92.sillon.data.QueuedTask
+import io.github.inobody92.sillon.data.defaultAlbumPicks
+import io.github.inobody92.sillon.data.defaultPlaylistPicks
+import io.github.inobody92.sillon.data.deezerUserId
+import io.github.inobody92.sillon.data.planAccount
+import io.github.inobody92.sillon.data.runAccountImport
+import io.github.inobody92.sillon.data.tracksToRequest
+import io.github.inobody92.sillon.data.user
+import io.github.inobody92.sillon.data.userAlbums
+import io.github.inobody92.sillon.data.userLovedTracks
+import io.github.inobody92.sillon.data.userPlaylists
 import io.github.inobody92.sillon.data.DzTrack
 import io.github.inobody92.sillon.data.PendingImport
 import io.github.inobody92.sillon.data.PlaylistImports
@@ -108,6 +126,24 @@ data class DownloadHubState(
 
 /** Ce qu'importer une playlist va faire : titres déjà présents (dans l'ordre) et titres à télécharger. */
 data class ImportPlan(val name: String, val tracks: List<DzTrack>, val presentIds: List<String>, val missing: List<DzTrack>)
+
+/** Où en est l'import d'un compte Deezer entier (écran « Importer mon compte Deezer »). */
+sealed interface AccountPhase {
+    data object Idle : AccountPhase
+    data class Reading(val label: String) : AccountPhase
+    data class Review(
+        val name: String,
+        val plan: AccountPlan,
+        /** Playlists dont la lecture a échoué (privées ou supprimées). */
+        val skipped: Int,
+        /** Noms (en minuscules) des playlists déjà présentes dans Audio Station. */
+        val existing: Set<String>,
+        val pickedLists: Set<String>,
+        val pickedAlbums: Set<String>,
+    ) : AccountPhase
+    data class Running(val done: Int, val total: Int, val label: String) : AccountPhase
+    data class Done(val summary: AccountRunSummary) : AccountPhase
+}
 
 /** Un texte collé qui est un lien (vidéo ou playlist) : on propose de le télécharger tel quel. */
 internal fun looksLikeLink(text: String): Boolean {
@@ -159,6 +195,12 @@ class DownloadHubViewModel(
 
     private val _state = MutableStateFlow(DownloadHubState())
     val state: StateFlow<DownloadHubState> = _state.asStateFlow()
+
+    private val _account = MutableStateFlow<AccountPhase>(AccountPhase.Idle)
+    val account: StateFlow<AccountPhase> = _account.asStateFlow()
+    private val _accountError = MutableStateFlow<String?>(null)
+    val accountError: StateFlow<String?> = _accountError.asStateFlow()
+    private var stopAccount = false
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -309,6 +351,99 @@ class DownloadHubViewModel(
         }
     }
 
+    /** Lit un compte Deezer public (favoris, playlists, albums) et prépare le plan, sans rien télécharger. */
+    fun readAccount(input: String) {
+        val d = deezer ?: return
+        if (_account.value is AccountPhase.Reading) return
+        _accountError.value = null
+        val id = deezerUserId(input)
+        if (id == null) {
+            _accountError.value = "Colle le lien de ton profil Deezer (https://www.deezer.com/fr/profile/…) ou ton numéro de compte."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                _account.value = AccountPhase.Reading("Compte…")
+                val user = d.user(id)
+                _account.value = AccountPhase.Reading("Playlists…")
+                val lists = d.userPlaylists(id)
+                val lovedList = lists.firstOrNull { it.loved }
+                _account.value = AccountPhase.Reading("Titres favoris…")
+                val loved = try {
+                    if (lovedList != null) d.playlistTracks(lovedList.id, ACCOUNT_MAX_TRACKS) else d.userLovedTracks(id)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } // favoris privés
+                val others = lists.filter { !it.loved && (it.trackCount ?: 1) > 0 }
+                val playlists = ArrayList<Pair<DzPlaylist, List<DzTrack>>>()
+                var skipped = 0
+                for ((i, info) in others.withIndex()) {
+                    _account.value = AccountPhase.Reading("Playlist ${i + 1} sur ${others.size} : ${info.title}")
+                    try { playlists += info to d.playlistTracks(info.id, ACCOUNT_MAX_TRACKS) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { skipped++ }
+                }
+                _account.value = AccountPhase.Reading("Albums favoris…")
+                val albums = try { d.userAlbums(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                LibraryIndex.ensure(library)
+                val plan = planAccount(AccountData(loved, playlists, albums), LibraryIndex.allSongs())
+                val existing = try { library.playlists().map { it.name.lowercase() }.toSet() } catch (_: Exception) { emptySet() }
+                _account.value = AccountPhase.Review(user.name, plan, skipped, existing, defaultPlaylistPicks(plan, existing), defaultAlbumPicks(plan))
+                if (plan.playlists.isEmpty() && plan.albums.isEmpty()) {
+                    _accountError.value = "Rien à importer : ce compte n'a aucun favori ni playlist visible. Les favoris doivent être rendus publics dans les paramètres de confidentialité de Deezer."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _account.value = AccountPhase.Idle
+                _accountError.value = "${e.message ?: "Deezer injoignable"}. Le profil et les favoris doivent être publics (Deezer > Paramètres > Confidentialité)."
+            }
+        }
+    }
+
+    fun toggleAccountPlaylist(key: String) = _account.update { p ->
+        if (p is AccountPhase.Review) p.copy(pickedLists = if (key in p.pickedLists) p.pickedLists - key else p.pickedLists + key) else p
+    }
+
+    fun toggleAccountAlbum(id: String) = _account.update { p ->
+        if (p is AccountPhase.Review) p.copy(pickedAlbums = if (id in p.pickedAlbums) p.pickedAlbums - id else p.pickedAlbums + id) else p
+    }
+
+    fun resetAccount() {
+        if (_account.value is AccountPhase.Running || _account.value is AccountPhase.Reading) return
+        _account.value = AccountPhase.Idle
+        _accountError.value = null
+    }
+
+    fun stopAccountImport() { stopAccount = true }
+
+    /** Envoie la sélection au serveur ; les playlists sont créées à l'arrivée des titres (voir [startFinalizer]). */
+    fun startAccountImport() {
+        val review = _account.value as? AccountPhase.Review ?: return
+        val lists = review.plan.playlists.filter { it.key in review.pickedLists }
+        val albums = review.plan.albums.filter { it.album.id in review.pickedAlbums }.map { it.album }
+        stopAccount = false
+        _account.value = AccountPhase.Running(0, albums.size + tracksToRequest(lists).size, "")
+        viewModelScope.launch {
+            val summary = runAccountImport(
+                playlists = lists,
+                albums = albums,
+                sender = object : DownloadSender {
+                    override suspend fun song(id: String): QueuedTask = server.downloadSong(id)
+                    override suspend fun album(id: String): QueuedTask = server.downloadAlbum(id)
+                },
+                store = imports,
+                shouldStop = { stopAccount },
+                onSent = { n, name, request ->
+                    requests?.remember(n, name, request)
+                    onQueued(n)
+                },
+                onProgress = { p -> _account.value = AccountPhase.Running(p.done, p.total, p.label) },
+            )
+            summary.error?.let { _messages.emit("Import interrompu : $it") }
+            refreshQueue()
+            startFinalizer()
+            _account.value = AccountPhase.Done(summary)
+        }
+    }
+
     private fun startFinalizer() {
         if (finalizer?.isActive == true) return
         finalizer = viewModelScope.launch {
@@ -335,7 +470,7 @@ class DownloadHubViewModel(
         }
     }
 
-    private fun PendingImport.key() = "$name@$requestedAt"
+    private fun PendingImport.key() = "${kind.name}:$name@$requestedAt"
 
     /** Depuis quand (ms) le serveur a fini de traiter une importation ; absent tant que des tâches sont en cours. */
     private val settledSince = mutableMapOf<String, Long>()
@@ -349,7 +484,23 @@ class DownloadHubViewModel(
         if (!everything && !gaveUp) return
         if (match.songIds.isEmpty()) {
             store.remove(item)
-            _messages.emit("« ${item.name} » : aucun titre n'a pu être ajouté, playlist non créée")
+            _messages.emit(
+                if (item.kind == ImportKind.LIKES) "Favoris Deezer : aucun titre n'a pu être ajouté aux titres likés"
+                else "« ${item.name} » : aucun titre n'a pu être ajouté, playlist non créée",
+            )
+            return
+        }
+        if (item.kind == ImportKind.LIKES) {
+            try {
+                val added = Likes.addMany(library, match.songIds)
+                store.remove(item)
+                _messages.emit(
+                    "${plural(added, "titre")} Deezer ajouté${if (added > 1) "s" else ""} à tes titres likés" +
+                        (if (match.missing.isNotEmpty()) " (${match.missing.size} introuvable${if (match.missing.size > 1) "s" else ""})" else ""),
+                )
+            } catch (_: Exception) {
+                // NAS injoignable : on réessaiera au prochain passage.
+            }
             return
         }
         try {

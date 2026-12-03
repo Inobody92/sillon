@@ -121,6 +121,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
+    var showDeezerAccount by rememberSaveable { mutableStateOf(false) }
     val downloadServer by DownloadServerStore.config.collectAsStateWithLifecycle()
     var albumsGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var artist by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,7 +172,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         val ready = withTimeoutOrNull(5_000) { snapshotFlow { playerUi.hasItem }.first { it } }
         if (ready == true) {
             showSettings = false; showDownloads = false; showQueue = false
-            showEqualizer = false; showProgress = false
+            showEqualizer = false; showProgress = false; showDeezerAccount = false
             nowPlaying = true
         }
         OpenPlayerRequest.clear()
@@ -190,14 +191,15 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     }
 
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
+    BackHandler(enabled = showDeezerAccount) { showDeezerAccount = false }
     BackHandler(enabled = showProgress) { showProgress = false }
     BackHandler(enabled = showTheme) { showTheme = false }
     BackHandler(enabled = showHidden) { showHidden = false }
     BackHandler(enabled = showTaste) { showTaste = false }
     BackHandler(enabled = showDownloads) { showDownloads = false }
-    BackHandler(enabled = showSettings && !showDownloads && !showEqualizer) { showSettings = false }
+    BackHandler(enabled = showSettings && !showDownloads && !showEqualizer && !showDeezerAccount) { showSettings = false }
     BackHandler(enabled = showQueue) { showQueue = false }
-    BackHandler(enabled = nowPlaying && !showQueue && !showSettings && !showDownloads && !showEqualizer) { nowPlaying = false }
+    BackHandler(enabled = nowPlaying && !showQueue && !showSettings && !showDownloads && !showEqualizer && !showDeezerAccount) { nowPlaying = false }
     BackHandler(enabled = !nowPlaying && album != null) { album = null }
     BackHandler(enabled = !nowPlaying && album == null && playlist != null) { playlist = null }
     BackHandler(enabled = !nowPlaying && album == null && playlist == null && artist != null) { artist = null }
@@ -580,6 +582,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                 client = client,
                 onClose = { showSettings = false },
                 onOpenDownloads = { showDownloads = true },
+                onOpenDeezerAccount = if (downloadHub != null) ({ showDeezerAccount = true }) else null,
                 onOpenTaste = { showTaste = true },
                 onOpenHidden = { showHidden = true },
                 onOpenTheme = { showTheme = true },
@@ -589,6 +592,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         }
         if (showEqualizer) EqualizerScreen(onClose = { showEqualizer = false })
         if (showProgress && downloadHub != null) DownloadProgressScreen(downloadHub, onClose = { showProgress = false })
+        if (showDeezerAccount && downloadHub != null) DeezerAccountScreen(downloadHub, onClose = { showDeezerAccount = false })
         if (showTheme) ThemeScreen(onClose = { showTheme = false })
         if (showHidden) HiddenScreen(client = client, onClose = { showHidden = false })
         if (showTaste) TasteScreen(client = client, onClose = { showTaste = false })

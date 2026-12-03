@@ -66,6 +66,39 @@ object Likes {
         scope.launch { toggleNow(client, songId) }
     }
 
+    /**
+     * Ajoute plusieurs titres d'un coup (import d'un compte Deezer). Les titres déjà likés sont ignorés. Renvoie le
+     * nombre de titres ajoutés ; en cas d'échec du NAS l'état local est rétabli et l'exception est relancée, pour
+     * que l'appelant réessaie plus tard.
+     */
+    suspend fun addMany(client: SynoClient, songIds: List<String>): Int = mutex.withLock {
+        val before = _state.value
+        val fresh = songIds.distinct().filter { it !in before.ids }
+        if (fresh.isEmpty()) return@withLock 0
+        _state.value = before.copy(ids = before.ids + fresh)
+        save()
+        try {
+            val known = before.playlistId ?: findPlaylist(client)?.id
+            if (known == null) {
+                val id = client.createPlaylist(NAME, fresh)
+                _state.value = _state.value.copy(playlistId = id)
+            } else {
+                // Le cache local peut être en retard sur le NAS : on ne rajoute que ce qui n'y est pas.
+                val onServer = client.playlistSongs(known).map { it.id }.toSet()
+                val toAdd = fresh.filter { it !in onServer }
+                if (toAdd.isNotEmpty()) client.addToPlaylist(known, toAdd)
+                _state.value = _state.value.copy(playlistId = known)
+            }
+            _state.value = _state.value.copy(revision = _state.value.revision + 1)
+            save()
+            fresh.size
+        } catch (e: Exception) {
+            _state.value = before
+            save()
+            throw e
+        }
+    }
+
     /** Même chose que [toggle], mais on attend la fin (utile aux tests). */
     internal suspend fun toggleNow(client: SynoClient, songId: String) = mutex.withLock { doToggle(client, songId) }
 

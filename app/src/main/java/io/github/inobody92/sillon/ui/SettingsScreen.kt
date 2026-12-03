@@ -58,6 +58,8 @@ fun SettingsScreen(
     client: SynoClient,
     onClose: () -> Unit,
     onOpenDownloads: () -> Unit,
+    /** Null : pas de serveur de téléchargement configuré, donc pas d'import de compte Deezer. */
+    onOpenDeezerAccount: (() -> Unit)? = null,
     onOpenTaste: () -> Unit,
     onOpenHidden: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -215,6 +217,11 @@ fun SettingsScreen(
                     Text("Gérer les téléchargements · ${formatBytes(offline.bytes)}")
                 }
 
+                if (onOpenDeezerAccount != null) {
+                    OutlinedButton(onClick = onOpenDeezerAccount, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("Importer mon compte Deezer")
+                    }
+                }
                 OutlinedButton(onClick = onOpenTaste, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Mes goûts (notes par artiste et genre)")
                 }
