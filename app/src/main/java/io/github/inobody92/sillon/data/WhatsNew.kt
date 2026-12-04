@@ -26,6 +26,15 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.10.0",
+            listOf(
+                WhatsNewItem("Importer mon compte Deezer", "Favoris, playlists et albums d'un profil public, à relire et cocher avant tout téléchargement (Réglages).", WhatsNewIcon.DOWNLOAD),
+                WhatsNewItem("Hors ligne automatique", "Réseau trop faible pour le NAS : l'application passe seule en hors ligne, puis revient quand il répond.", WhatsNewIcon.OFFLINE),
+                WhatsNewItem("Titres en cache hors ligne", "Les titres déjà écoutés en entier apparaissent aussi dans Artistes et Albums.", WhatsNewIcon.OFFLINE),
+                WhatsNewItem("Playlists sans attendre le NAS", "Titres likés et playlists téléchargées s'ouvrent tout de suite, même avec un réseau lent.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.9.1",
             listOf(
                 WhatsNewItem("Nouveautés à chaque mise à jour", "Cette fenêtre s'ouvre une fois après une mise à jour. Retrouve-la dans Réglages › Mises à jour.", WhatsNewIcon.DISCOVER),
