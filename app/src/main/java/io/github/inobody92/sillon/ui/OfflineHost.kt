@@ -51,6 +51,10 @@ fun OfflineHost(playerViewModel: PlayerViewModel, onRetry: () -> Unit) {
     val overlay = nowPlaying || showQueue || showEqualizer
     val play: (List<io.github.inobody92.sillon.data.Song>, Int) -> Unit = { songs, index -> player.play(null, songs, index) }
 
+    // Titres du cache audio : relus quand l'index local de la bibliothèque est prêt (il se charge depuis le disque au démarrage).
+    val indexReady by io.github.inobody92.sillon.data.LibraryIndex.state.collectAsStateWithLifecycle()
+    LaunchedEffect(indexReady.ready) { io.github.inobody92.sillon.data.CachedSongs.refresh(context) }
+
     val openRequest by OpenPlayerRequest.pending.collectAsStateWithLifecycle()
     LaunchedEffect(openRequest) {
         if (!openRequest) return@LaunchedEffect

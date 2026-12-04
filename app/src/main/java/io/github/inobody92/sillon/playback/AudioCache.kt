@@ -3,9 +3,11 @@ package io.github.inobody92.sillon.playback
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import io.github.inobody92.sillon.data.AppSettings
+import io.github.inobody92.sillon.data.parseCacheKey
 import java.io.File
 
 /**
@@ -31,6 +33,23 @@ object AudioCache {
         ).also { cache = it }
 
     fun usedBytes(context: Context): Long = get(context).cacheSpace
+
+    /**
+     * Identifiants des titres entièrement en cache, dans la qualité actuelle : c'est celle que la lecture redemande, un
+     * titre gardé dans une autre qualité repartirait vers le NAS.
+     */
+    fun completeSongIds(context: Context): Set<String> {
+        val c = get(context)
+        val quality = AppSettings.currentQuality(context.applicationContext).name
+        val ids = HashSet<String>()
+        for (key in c.keys.toList()) {
+            val (id, q) = parseCacheKey(key) ?: continue
+            if (q != quality) continue
+            val length = ContentMetadata.getContentLength(c.getContentMetadata(key))
+            if (length > 0 && c.isCached(key, 0, length)) ids += id
+        }
+        return ids
+    }
 
     /** Vide le cache sans casser une lecture en cours (on retire les entrées une à une). */
     fun clear(context: Context) {

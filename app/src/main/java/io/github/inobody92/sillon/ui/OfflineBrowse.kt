@@ -41,7 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import io.github.inobody92.sillon.data.CachedSongs
 import io.github.inobody92.sillon.data.OfflineAlbum
+import io.github.inobody92.sillon.data.offlineSongs
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
 import io.github.inobody92.sillon.data.offlineAlbums
@@ -52,33 +54,41 @@ import io.github.inobody92.sillon.data.offlineArtists
  * liste des collections ne suffit plus pour s'y retrouver.
  */
 
+/** Titres lisibles sans le NAS : les téléchargés, plus ceux du cache audio. */
+@Composable
+private fun rememberOfflineSongs(): List<Song> {
+    val state by OfflineStore.state.collectAsStateWithLifecycle()
+    val cached by CachedSongs.songs.collectAsStateWithLifecycle()
+    return remember(state.songs, cached) { offlineSongs(state.songs.values.map { it.song }, cached) }
+}
+
 private fun countOf(n: Int, word: String) = "$n $word${if (n > 1) "s" else ""}"
 
 /** Onglet « Artistes » hors ligne : recherche, ascenseur de lettres, et pour chaque artiste le nombre d'albums et de titres. */
 @Composable
 fun OfflineArtistsTab(onOpenArtist: (String) -> Unit) {
-    val state by OfflineStore.state.collectAsStateWithLifecycle()
-    val items = remember(state.songs) {
-        offlineArtists(offlineAlbums(state.songs.values.map { it.song })).map { (artist, albums) ->
+    val all = rememberOfflineSongs()
+    val items = remember(all) {
+        offlineArtists(offlineAlbums(all)).map { (artist, albums) ->
             IndexItem(artist, artist, "${countOf(albums.size, "album")} · ${countOf(albums.sumOf { it.songs.size }, "titre")}")
         }
     }
     OfflineTabScaffold("Artistes") {
-        IndexedList(items, "Rechercher un artiste…", "Rien n'est téléchargé", onClick = { onOpenArtist(it.id) })
+        IndexedList(items, "Rechercher un artiste…", "Rien n'est téléchargé ni en cache", onClick = { onOpenArtist(it.id) })
     }
 }
 
 /** Onglet « Albums » hors ligne : pochette, nom et artiste, avec recherche et ascenseur de lettres. */
 @Composable
 fun OfflineAlbumsTab(onOpenAlbum: (String) -> Unit) {
-    val state by OfflineStore.state.collectAsStateWithLifecycle()
-    val items = remember(state.songs) {
-        offlineAlbums(state.songs.values.map { it.song }).map { a ->
+    val all = rememberOfflineSongs()
+    val items = remember(all) {
+        offlineAlbums(all).map { a ->
             IndexItem(a.id, a.name, "${a.artist} · ${countOf(a.songs.size, "titre")}", OfflineStore.coverUri(a.songs.first()))
         }
     }
     OfflineTabScaffold("Albums") {
-        IndexedList(items, "Rechercher un album ou un artiste…", "Rien n'est téléchargé", onClick = { onOpenAlbum(it.id) })
+        IndexedList(items, "Rechercher un album ou un artiste…", "Rien n'est téléchargé ni en cache", onClick = { onOpenAlbum(it.id) })
     }
 }
 
@@ -95,8 +105,8 @@ private fun OfflineTabScaffold(title: String, content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OfflineArtistScreen(artist: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
-    val state by OfflineStore.state.collectAsStateWithLifecycle()
-    val albums = remember(state.songs, artist) { offlineAlbums(state.songs.values.map { it.song }).filter { it.artist == artist } }
+    val everything = rememberOfflineSongs()
+    val albums = remember(everything, artist) { offlineAlbums(everything).filter { it.artist == artist } }
     val all = remember(albums) { albums.flatMap { it.songs } }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
@@ -135,8 +145,9 @@ fun OfflineArtistScreen(artist: String, onBack: () -> Unit, onOpenAlbum: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OfflineAlbumScreen(albumId: String, onBack: () -> Unit, onPlay: (List<Song>, Int) -> Unit) {
-    val state by OfflineStore.state.collectAsStateWithLifecycle()
-    val album = remember(state.songs, albumId) { offlineAlbums(state.songs.values.map { it.song }).firstOrNull { it.id == albumId } }
+    val everything = rememberOfflineSongs()
+    val downloaded by OfflineStore.state.collectAsStateWithLifecycle()
+    val album = remember(everything, albumId) { offlineAlbums(everything).firstOrNull { it.id == albumId } }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
@@ -148,7 +159,7 @@ fun OfflineAlbumScreen(albumId: String, onBack: () -> Unit, onPlay: (List<Song>,
     ) { padding ->
         if (album == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Cet album n'est plus téléchargé", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Cet album n'est plus disponible hors ligne", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Scaffold
         }
@@ -158,7 +169,7 @@ fun OfflineAlbumScreen(albumId: String, onBack: () -> Unit, onPlay: (List<Song>,
                     Cover(album, size = 96)
                     Column {
                         Text(album.artist, style = MaterialTheme.typography.titleMedium)
-                        Text(countOf(album.songs.size, "titre téléchargé"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(countOf(album.songs.size, "titre"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = { onPlay(album.songs, 0) }) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -180,6 +191,9 @@ fun OfflineAlbumScreen(albumId: String, onBack: () -> Unit, onPlay: (List<Song>,
                     )
                     Column(Modifier.weight(1f)) {
                         Text(s.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (s.id !in downloaded.songs) {
+                            Text("Dans le cache : peut disparaître", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
                         if (s.artist.isNotBlank() && s.artist != album.artist) {
                             Text(s.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
