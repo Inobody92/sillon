@@ -18,17 +18,67 @@ object CachedSongs {
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs.asStateFlow()
 
-    /** Relit le cache (opération disque : hors du fil principal). À rappeler quand l'index de la bibliothèque devient prêt. */
+    /**
+     * Relit le cache (opération disque : hors du fil principal). À rappeler quand l'index de la bibliothèque devient prêt.
+     * Les titres que l'index ne connaît pas (le NAS a renuméroté ses titres) sont décrits par leurs propres tags, lus une
+     * fois puis gardés dans un fichier.
+     */
     suspend fun refresh(context: Context) {
         val found = withContext(Dispatchers.IO) {
             try {
-                LibraryIndex.songsByIds(AudioCache.completeSongIds(context).toList())
+                val complete = AudioCache.completeSongs(context)
+                val indexed = LibraryIndex.songsByIds(complete.keys.toList())
+                val known = indexed.mapTo(HashSet()) { it.id }
+                val orphans = complete.filterKeys { it !in known }
+                indexed + tagged(context, orphans)
             } catch (_: Exception) {
                 emptyList()
             }
         }
         _songs.value = found
     }
+
+    private fun tagged(context: Context, orphans: Map<String, String>): List<Song> {
+        val file = java.io.File(context.applicationContext.filesDir, TAGS_FILE)
+        val saved = songsFromJson(runCatching { file.readText() }.getOrDefault("")).associateBy { it.id }
+        val result = orphans.map { (id, ext) ->
+            saved[id] ?: (AudioCache.readSong(context, id, ext) ?: Song(id, "", "", "", "", 0, 1, 0, ext))
+        }
+        // On ne réécrit que si quelque chose a changé (nouveaux titres lus, ou titres sortis du cache).
+        if (result.map { it.id }.toSet() != saved.keys) runCatching { file.writeText(songsToJson(result)) }
+        return result.map { it.withFallbacks() }
+    }
+
+    private const val TAGS_FILE = "cached_tags.json"
+}
+
+/** Un titre sans tags lisibles reste visible : un nom et un artiste de remplacement. */
+internal fun Song.withFallbacks(): Song = copy(
+    title = title.ifBlank { "Titre inconnu" },
+)
+
+/** Entier en tête d'un tag (« 3/12 » → 3) ; 0 si absent ou illisible. */
+fun leadingInt(text: String): Int = text.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+
+internal fun songsToJson(songs: List<Song>): String {
+    val arr = org.json.JSONArray()
+    songs.forEach { s ->
+        arr.put(
+            org.json.JSONArray().put(s.id).put(s.title).put(s.artist).put(s.album).put(s.albumArtist).put(s.track)
+                .put(s.disc).put(s.durationSec).put(s.ext).put(s.genre).put(s.year),
+        )
+    }
+    return arr.toString()
+}
+
+internal fun songsFromJson(text: String): List<Song> = try {
+    val arr = org.json.JSONArray(text)
+    List(arr.length()) { i ->
+        val a = arr.getJSONArray(i)
+        Song(a.getString(0), a.getString(1), a.getString(2), a.getString(3), a.getString(4), a.getInt(5), a.getInt(6), a.getInt(7), a.getString(8), a.getString(9), a.getInt(10))
+    }
+} catch (_: Exception) {
+    emptyList()
 }
 
 /**

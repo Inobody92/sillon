@@ -27,4 +27,24 @@ class CachedSongsTest {
         val all = offlineSongs(listOf(song("1"), song("2")), listOf(song("2"), song("3"), song("3")))
         assertEquals(listOf("1", "2", "3"), all.map { it.id })
     }
+
+    @Test
+    fun `numero de piste lu dans un tag`() {
+        assertEquals(3, leadingInt("3/12"))
+        assertEquals(7, leadingInt(" 7 "))
+        assertEquals(0, leadingInt(""))
+        assertEquals(0, leadingInt("abc"))
+    }
+
+    @Test
+    fun `fiches gardees dans le fichier, aller-retour`() {
+        val songs = listOf(Song("music_1", "Titre", "Art", "Alb", "AA", 3, 2, 215, "m4a", "Rock", 1999), song("2"))
+        assertEquals(songs, songsFromJson(songsToJson(songs)))
+        assertEquals(emptyList<Song>(), songsFromJson("pas du json"))
+    }
+
+    @Test
+    fun `titre sans tag reste visible`() {
+        assertEquals("Titre inconnu", song("9").copy(title = "").withFallbacks().title)
+    }
 }

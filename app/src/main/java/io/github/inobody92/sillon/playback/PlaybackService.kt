@@ -127,7 +127,7 @@ class PlaybackService : MediaLibraryService() {
             .setUpstreamDataSourceFactory(
                 ResolvingDataSource.Factory(OkHttpDataSource.Factory(callFactory), networkResolver),
             )
-            .setCacheKeyFactory { spec -> "${spec.uri}#${AppSettings.currentQuality(applicationContext).name}" }
+            .setCacheKeyFactory { spec -> AudioCache.keyFor(applicationContext, spec.uri.toString()) }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         prefetchSources = cacheFactory
         // Titre téléchargé : on lit le fichier local, sans cache ni NAS (marche hors connexion).
