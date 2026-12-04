@@ -121,7 +121,7 @@ fun DownloadsScreen(
                                 )
                             }
                             Text(
-                                "Seuls les titres téléchargés sont disponibles.",
+                                "Seuls les titres téléchargés ou déjà en cache sont disponibles.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                             )
