@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.ImageLoader
 import io.github.inobody92.sillon.data.Likes
 import io.github.inobody92.sillon.data.OfflineStore
+import io.github.inobody92.sillon.data.offlinePlaylistSongs
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.Song
 import io.github.inobody92.sillon.data.SynoClient
@@ -83,6 +84,8 @@ data class PlaylistDetailState(
     val entries: List<PlaylistEntry> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
+    /** Titres relus depuis le téléphone : le NAS ne répond pas (ou pas encore). La playlist n'est alors pas modifiable. */
+    val fromDevice: Boolean = false,
 )
 
 class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Playlist) : ViewModel() {
@@ -103,14 +106,21 @@ class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Play
     }
 
     fun load() {
-        _state.value = PlaylistDetailState(loading = true)
+        // Réseau faible : si la playlist est épinglée, ses titres déjà sur le téléphone sont jouables tout de suite.
+        val local = offlinePlaylistSongs(OfflineStore.state.value, playlist.id)
+        _state.value = if (local.isNotEmpty()) {
+            PlaylistDetailState(entries = local.map { PlaylistEntry(nextKey++, it) }, loading = true, fromDevice = true)
+        } else {
+            PlaylistDetailState(loading = true)
+        }
         viewModelScope.launch {
             _state.value = try {
                 val songs = writeLock.withLock { client.playlistSongs(playlist.id) }
                 syncedIds = songs.map { it.id }
                 PlaylistDetailState(entries = songs.map { PlaylistEntry(nextKey++, it) }, loading = false)
             } catch (e: Exception) {
-                PlaylistDetailState(loading = false, error = e.message ?: "Erreur de chargement")
+                if (local.isNotEmpty()) _state.value.copy(loading = false)
+                else PlaylistDetailState(loading = false, error = e.message ?: "Erreur de chargement")
             }
         }
     }
@@ -118,12 +128,14 @@ class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Play
     /** Déplacement local pendant le glissement ; l'enregistrement se fait au relâchement. */
     fun move(from: Int, to: Int) {
         _state.update { s ->
+            if (s.fromDevice) return@update s
             if (from !in s.entries.indices || to !in s.entries.indices) return@update s
             s.copy(entries = s.entries.toMutableList().apply { add(to, removeAt(from)) })
         }
     }
 
     fun commitOrder(onError: (String) -> Unit) {
+        if (_state.value.fromDevice) return
         val ids = _state.value.entries.map { it.song.id }
         if (ids == syncedIds) return
         viewModelScope.launch {
@@ -140,6 +152,10 @@ class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Play
     }
 
     fun remove(index: Int, onResult: (String) -> Unit) {
+        if (_state.value.fromDevice) {
+            onResult("Le NAS ne répond pas : impossible de modifier la playlist pour l'instant")
+            return
+        }
         val removed = _state.value.entries.getOrNull(index) ?: return
         _state.update { it.copy(entries = it.entries.filterIndexed { i, _ -> i != index }) }
         viewModelScope.launch {
@@ -229,6 +245,15 @@ fun PlaylistDetailScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (state.fromDevice) {
+                                Text(
+                                    if (state.loading) "Titres enregistrés sur ce téléphone · connexion au NAS…"
+                                    else "Titres enregistrés sur ce téléphone : le NAS ne répond pas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (!state.loading) TextButton(onClick = vm::load) { Text("Réessayer") }
+                            }
                             if (collection != null) {
                                 Text(
                                     "Hors-ligne · ${offline.downloadedCount(collection)}/${collection.songIds.size}",
@@ -245,7 +270,7 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
-                if (state.loading) {
+                if (state.loading && !state.fromDevice) {
                     item(key = "loading") {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()

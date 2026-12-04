@@ -47,7 +47,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.inobody92.sillon.data.Likes
+import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
+import io.github.inobody92.sillon.data.offlinePlaylists
 import io.github.inobody92.sillon.data.SynoClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +60,8 @@ data class PlaylistsState(
     val playlists: List<Playlist> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
+    /** Liste reconstituée depuis le téléphone : le NAS ne répond pas (ou pas encore). */
+    val fromDevice: Boolean = false,
 )
 
 /** Partagé entre l'onglet Playlists et les boîtes « Ajouter à une playlist ». */
@@ -71,12 +75,20 @@ class PlaylistsViewModel(private val client: SynoClient) : ViewModel() {
     }
 
     fun refresh() {
-        _state.value = _state.value.copy(loading = true, error = null)
+        // Réseau faible : les playlists épinglées sur le téléphone s'ouvrent tout de suite, sans attendre le NAS.
+        val local = offlinePlaylists(OfflineStore.state.value.collections)
+        val shown = _state.value.playlists
+        _state.value = if (shown.isEmpty() && local.isNotEmpty()) {
+            PlaylistsState(playlists = local, loading = true, fromDevice = true)
+        } else {
+            _state.value.copy(loading = true, error = null)
+        }
         viewModelScope.launch {
             _state.value = try {
                 PlaylistsState(playlists = client.playlists(), loading = false)
             } catch (e: Exception) {
-                _state.value.copy(loading = false, error = e.message ?: "Erreur de chargement")
+                if (_state.value.playlists.isNotEmpty()) _state.value.copy(loading = false, error = null)
+                else _state.value.copy(loading = false, error = e.message ?: "Erreur de chargement")
             }
         }
     }
@@ -155,6 +167,20 @@ fun PlaylistsScreen(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
+                    if (state.fromDevice) {
+                        item(key = "from-device") {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (state.loading) "Playlists enregistrées sur ce téléphone · connexion au NAS…"
+                                    else "Playlists enregistrées sur ce téléphone : le NAS ne répond pas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!state.loading) TextButton(onClick = vm::refresh) { Text("Réessayer") }
+                            }
+                        }
+                    }
                     items(state.playlists, key = { it.id }) { playlist ->
                         PlaylistRow(
                             playlist,

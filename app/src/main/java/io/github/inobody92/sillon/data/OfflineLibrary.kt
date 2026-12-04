@@ -23,3 +23,12 @@ fun offlineAlbums(songs: Collection<Song>): List<OfflineAlbum> =
 /** Artistes des titres téléchargés, triés, avec leurs albums. */
 fun offlineArtists(albums: List<OfflineAlbum>): List<Pair<String, List<OfflineAlbum>>> =
     albums.groupBy { it.artist }.toList().sortedBy { sortKey(it.first) }
+
+/** Playlists épinglées sur le téléphone, telles que le NAS les nomme : de quoi les ouvrir quand il ne répond pas. */
+fun offlinePlaylists(collections: List<OfflineCollection>): List<Playlist> =
+    collections.filter { it.type == "playlist" && it.id.startsWith("playlist:") }
+        .map { Playlist(it.id.removePrefix("playlist:"), it.name) }
+
+/** Titres d'une playlist épinglée déjà présents sur le téléphone, dans l'ordre de la playlist ; vide si elle n'est pas épinglée. */
+fun offlinePlaylistSongs(state: OfflineState, playlistId: String): List<Song> =
+    state.collection(OfflineStore.playlistKey(playlistId))?.let(state::downloadedSongs).orEmpty()
