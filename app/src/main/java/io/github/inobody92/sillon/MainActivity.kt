@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import androidx.glance.appwidget.updateAll
 import io.github.inobody92.sillon.widget.SillonWidget
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.inobody92.sillon.data.DownloadServerStore
 import io.github.inobody92.sillon.data.LibraryIndex
 import io.github.inobody92.sillon.data.Likes
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
         // Le widget se redessine à chaque ouverture : il reflète toujours le dernier état connu.
         lifecycleScope.launch { io.github.inobody92.sillon.widget.Widgets.updateAll(applicationContext) }
         io.github.inobody92.sillon.playback.CastSupport.init(applicationContext) // diffusion Chromecast (sans effet sans Play Services)
+        // Réseau trop faible pour le NAS : bascule en hors ligne (et retour), seulement tant que l'application est visible.
+        lifecycleScope.launch { repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { viewModel.watchNas() } }
         enableEdgeToEdge()
         setContent {
             val themeMode by AppSettings.theme.collectAsStateWithLifecycle()

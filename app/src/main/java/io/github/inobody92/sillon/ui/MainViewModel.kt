@@ -38,6 +38,8 @@ sealed interface AuthState {
     data class LoggedIn(val client: SynoClient) : AuthState
 }
 
+private const val WATCH_EVERY_MS = 15_000L
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = SecureStore(app)
@@ -184,6 +186,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun rejectCertificate() {
         pendingCertificate = null
         _state.value = AuthState.LoggedOut()
+    }
+
+    /**
+     * Surveille le NAS tant que l'application est visible (à appeler depuis un scope lié à l'écran). Réseau trop faible
+     * pour qu'il réponde, deux sondes de suite : on passe en mode hors ligne s'il y a des titres sur le téléphone, au
+     * lieu de laisser les écrans attendre un NAS qui ne répond pas. Il répond de nouveau de façon stable : on se reconnecte.
+     */
+    suspend fun watchNas() {
+        val dog = io.github.inobody92.sillon.data.NasWatchdog()
+        while (true) {
+            kotlinx.coroutines.delay(WATCH_EVERY_MS)
+            when (val s = _state.value) {
+                is AuthState.LoggedIn -> {
+                    val down = dog.onlineProbe(s.client.reachable())
+                    // L'état a pu changer pendant la sonde (déconnexion, autre bascule).
+                    if (down && _state.value === s && OfflineStore.state.value.songs.isNotEmpty()) _state.value = AuthState.Offline
+                }
+                AuthState.Offline -> {
+                    val creds = store.load() ?: continue
+                    val up = dog.offlineProbe(SynoClient(creds).reachable())
+                    if (up && _state.value == AuthState.Offline) retryConnection()
+                }
+                else -> dog.reset()
+            }
+        }
     }
 
     /** Depuis l'écran hors-ligne : retente la connexion avec les identifiants enregistrés. */

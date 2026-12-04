@@ -652,6 +652,28 @@ class SynoClient(val creds: Credentials) {
         }
     }
 
+    /**
+     * Le NAS répond-il, et vite ? Une requête minuscule et sans authentification, coupée au bout de [timeoutMs] : sert à
+     * repérer un réseau trop faible pour qu'on attende le NAS. Toute réponse HTTP compte (même une erreur), et un souci de
+     * certificat aussi : ce n'est pas une panne de réseau.
+     */
+    suspend fun reachable(timeoutMs: Long = 5_000): Boolean = withContext(Dispatchers.IO) {
+        val url = webapiUrl("query.cgi").newBuilder()
+            .addQueryParameter("api", "SYNO.API.Info")
+            .addQueryParameter("method", "query")
+            .addQueryParameter("version", "1")
+            .addQueryParameter("query", "SYNO.API.Auth")
+            .build()
+        val probe = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        try {
+            probe.newCall(Request.Builder().url(url).build()).execute().use { true }
+        } catch (_: javax.net.ssl.SSLException) {
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
     private fun webapiUrl(path: String): HttpUrl = "${creds.url}/webapi/$path".toHttpUrl()
 
     private fun discover() {
