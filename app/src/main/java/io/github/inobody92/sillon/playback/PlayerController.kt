@@ -12,6 +12,26 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import io.github.inobody92.sillon.data.Album
+import io.github.inobody92.sillon.data.AppSettings
+import io.github.inobody92.sillon.data.CachedSongs
+import io.github.inobody92.sillon.data.LibraryIndex
+import io.github.inobody92.sillon.data.PlayHistory
+import io.github.inobody92.sillon.data.SongWeigher
+import io.github.inobody92.sillon.data.TasteStore
+import io.github.inobody92.sillon.data.artistName
+import io.github.inobody92.sillon.data.DeezerSource
+import io.github.inobody92.sillon.data.RelatedCache
+import io.github.inobody92.sillon.data.artistNameKey
+import io.github.inobody92.sillon.data.relatedBoost
+import io.github.inobody92.sillon.data.neighborsInHistory
+import io.github.inobody92.sillon.data.offlineSongs
+import io.github.inobody92.sillon.data.similarSongs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.inobody92.sillon.data.Hidden
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
@@ -49,6 +69,7 @@ data class PlayerUi(
 class PlayerController(context: Context) {
 
     private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
 
@@ -83,6 +104,27 @@ class PlayerController(context: Context) {
         )
     }
 
+    /**
+     * Bonus des [candidates] dont l'artiste est proche de celui de [seed] selon Deezer (sans clé). Vide sans réseau ou si
+     * Deezer ne répond pas en 5 s : la série reste alors purement locale. Les réponses sont gardées 30 jours.
+     */
+    private suspend fun relatedBoostFor(seed: Song, candidates: List<Song>): Map<String, Double> {
+        val artist = artistName(seed)
+        val key = artistNameKey(artist)
+        if (key.isEmpty()) return emptyMap()
+        val names = RelatedCache.get(appContext, key) ?: run {
+            val fetched = withTimeoutOrNull(5_000) {
+                runCatching {
+                    val source = DeezerSource()
+                    val found = source.findArtist(artist)
+                    if (found == null) emptyList() else source.related(found.id, 25).map { it.name }
+                }.getOrNull()
+            }
+            fetched?.also { RelatedCache.put(appContext, key, it) } ?: emptyList()
+        }
+        return relatedBoost(candidates, names)
+    }
+
     /** Titres à mettre en file : sans les masqués, sauf quand on en ajoute un seul à la main. */
     private fun queueable(songs: List<Song>): List<Song> = if (songs.size == 1) songs else Hidden.visible(songs)
 
@@ -112,6 +154,44 @@ class PlayerController(context: Context) {
             it.setMediaItems(items, keptStart.coerceIn(items.indices), 0L)
             it.prepare()
             it.play()
+        }
+        if (kept.size == 1 && album == null && AppSettings.similarAfterSingle.value) continueWithSimilar(client, kept[0])
+    }
+
+    /**
+     * Un titre lancé seul : on lui enchaîne des titres proches de la bibliothèque (genre, époque, goût), ou, sans le NAS,
+     * parmi ce qui est sur le téléphone. N'ajoute rien si la file a changé entre-temps (un autre choix prime).
+     */
+    private fun continueWithSimilar(client: SynoClient?, seed: Song) {
+        scope.launch {
+            try {
+                TasteStore.init(appContext)
+                val pool = if (client == null) {
+                    offlineSongs(OfflineStore.state.value.songs.values.map { it.song }, CachedSongs.songs.value)
+                } else {
+                    LibraryIndex.allSongs()
+                }
+                val candidates = Hidden.visible(pool)
+                if (candidates.isEmpty()) return@launch
+                val weigher = SongWeigher(appContext, PlayHistory.recent(appContext, 3))
+                // Artistes proches selon Deezer (seulement avec le NAS, donc du réseau).
+                val boost = if (client != null) relatedBoostFor(seed, candidates) else emptyMap()
+                val picked = similarSongs(
+                    seed, candidates,
+                    neighbors = neighborsInHistory(PlayHistory.recentOrdered(appContext, 3000), seed.id),
+                    boost = boost,
+                    taste = weigher::weight,
+                )
+                if (picked.isEmpty()) return@launch
+                val items = itemsFor(client, picked, null)
+                withContext(Dispatchers.Main) {
+                    withController {
+                        if (it.mediaItemCount == 1 && it.currentMediaItem?.mediaId == seed.id) it.addMediaItems(items)
+                    }
+                }
+            } catch (_: Exception) {
+                // Pas de suite proposée : le titre se joue seul, comme avant.
+            }
         }
     }
 

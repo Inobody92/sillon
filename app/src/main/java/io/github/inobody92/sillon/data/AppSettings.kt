@@ -86,6 +86,10 @@ object AppSettings {
     private val _discoveryNotify = MutableStateFlow(true)
     val discoveryNotify: StateFlow<Boolean> = _discoveryNotify.asStateFlow()
 
+    private val _similarAfterSingle = MutableStateFlow(true)
+    /** Un titre lancé seul est suivi de titres proches (genre, époque, goût). */
+    val similarAfterSingle: StateFlow<Boolean> = _similarAfterSingle.asStateFlow()
+
     private val _autoDownloadLikes = MutableStateFlow(true)
     val autoDownloadLikes: StateFlow<Boolean> = _autoDownloadLikes.asStateFlow()
 
@@ -106,6 +110,7 @@ object AppSettings {
         _downloadWifiOnly.value = prefs.getBoolean(K_DL_WIFI, true)
         _cacheMaxMb.value = prefs.getInt(K_CACHE_MB, 1024)
         _autoDownloadLikes.value = prefs.getBoolean(K_AUTO_LIKES, true)
+        _similarAfterSingle.value = prefs.getBoolean(K_SIMILAR, true)
         _dynamicColors.value = prefs.getBoolean(K_DYNAMIC, false)
         _discovery.value = prefs.getBoolean(K_DISCOVERY, true)
         _discoveryNotify.value = prefs.getBoolean(K_DISCOVERY_NOTIFY, true)
@@ -206,6 +211,11 @@ object AppSettings {
         prefs.edit().putBoolean(K_DYNAMIC, value).apply()
     }
 
+    fun setSimilarAfterSingle(value: Boolean) {
+        _similarAfterSingle.value = value
+        prefs.edit().putBoolean(K_SIMILAR, value).apply()
+    }
+
     fun setAutoDownloadLikes(value: Boolean) {
         _autoDownloadLikes.value = value
         prefs.edit().putBoolean(K_AUTO_LIKES, value).apply()
@@ -248,6 +258,7 @@ object AppSettings {
     private const val K_DL_WIFI = "download_wifi_only"
     private const val K_CACHE_MB = "cache_max_mb"
     private const val K_AUTO_LIKES = "auto_download_likes"
+    private const val K_SIMILAR = "similar_after_single"
     private const val K_DYNAMIC = "dynamic_colors"
     private const val K_DISCOVERY = "discovery"
     private const val K_DISCOVERY_NOTIFY = "discovery_notify"

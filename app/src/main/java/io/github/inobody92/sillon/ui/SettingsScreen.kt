@@ -71,6 +71,7 @@ fun SettingsScreen(
     val visual by AppSettings.playerVisual.collectAsStateWithLifecycle()
     val wifiOnly by AppSettings.downloadWifiOnly.collectAsStateWithLifecycle()
     val autoLikes by AppSettings.autoDownloadLikes.collectAsStateWithLifecycle()
+    val similarAfterSingle by AppSettings.similarAfterSingle.collectAsStateWithLifecycle()
     val offline by OfflineStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -212,6 +213,20 @@ fun SettingsScreen(
                         )
                     }
                     Switch(checked = autoLikes, onCheckedChange = { AppSettings.setAutoDownloadLikes(it) })
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Enchaîner des titres proches", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Un titre lancé seul est suivi de titres de ta bibliothèque proches par le genre, l'époque, ton goût et les artistes que Deezer juge proches (il reçoit le nom de l'artiste lancé).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = similarAfterSingle, onCheckedChange = { AppSettings.setSimilarAfterSingle(it) })
                 }
                 OutlinedButton(onClick = onOpenDownloads, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Gérer les téléchargements · ${formatBytes(offline.bytes)}")

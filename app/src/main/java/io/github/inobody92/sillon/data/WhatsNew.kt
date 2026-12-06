@@ -26,6 +26,12 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.11.0",
+            listOf(
+                WhatsNewItem("Des titres proches à la suite", "Un titre lancé seul est suivi de 30 titres de ta bibliothèque proches par le genre, l'époque, ton goût et les artistes que Deezer juge proches. Désactivable dans Réglages.", WhatsNewIcon.DISCOVER),
+            ),
+        ),
+        WhatsNewEntry(
             "1.10.1",
             listOf(
                 WhatsNewItem("Tout le cache visible hors ligne", "Tous les titres écoutés en entier sont listés hors ligne, même quand le NAS a renuméroté sa bibliothèque, et quelle que soit la qualité Wi-Fi ou mobile.", WhatsNewIcon.OFFLINE),
