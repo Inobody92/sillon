@@ -93,9 +93,7 @@ fun OfflineHost(playerViewModel: PlayerViewModel, onRetry: () -> Unit) {
             }
             Surface(tonalElevation = 3.dp) {
                 Column {
-                    if (playerUi.hasItem) {
-                        MiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
-                    }
+                    AnimatedMiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
                     NavigationBar {
                         listOf(
                             Triple("Téléchargés", Icons.Filled.Download, 0),

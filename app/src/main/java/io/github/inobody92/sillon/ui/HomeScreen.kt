@@ -43,6 +43,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +71,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
+import io.github.inobody92.sillon.data.RadioSpec
+import io.github.inobody92.sillon.data.CustomRadios
+import io.github.inobody92.sillon.data.CustomRadio
 import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.DailyMix
 import io.github.inobody92.sillon.data.LibraryIndex
@@ -147,6 +156,7 @@ fun HomeScreen(
     libraryGenres: List<String>,
     onPlayMix: (List<Song>) -> Unit,
     onPlayRadio: (Mood) -> Unit,
+    onPlayRadioId: (String) -> Unit,
     onOpenAlbum: (Album) -> Unit,
     suggestions: List<io.github.inobody92.sillon.data.Suggestion>,
     discoveriesEnabled: Boolean,
@@ -160,6 +170,11 @@ fun HomeScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var editing by remember { mutableStateOf<Mood?>(null) }
+    // Radios de l'utilisateur : relues après chaque création, modification ou suppression.
+    var radiosVersion by remember { mutableIntStateOf(0) }
+    val customRadios = remember(radiosVersion) { CustomRadios.list(context) }
+    var editingRadio by remember { mutableStateOf<CustomRadio?>(null) }
+    var creatingRadio by remember { mutableStateOf(false) }
     // Incrémenté après chaque enregistrement pour que les cartes recalculent leur nombre de genres.
     var moodVersion by remember { mutableIntStateOf(0) }
 
@@ -220,7 +235,40 @@ fun HomeScreen(
                     }
                 }
             }
+            item(key = "custom-radios-title") {
+                Text("Mes radios", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+            }
+            customRadios.chunked(2).forEach { pair ->
+                item(key = "custom-${pair.first().id}") {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { radio ->
+                            CustomRadioCard(
+                                radio, Modifier.weight(1f),
+                                onPlay = { onPlayRadioId("custom:${radio.id}") },
+                                onEdit = { editingRadio = radio },
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            item(key = "custom-radios-new") {
+                OutlinedButton(onClick = { creatingRadio = true }, modifier = Modifier.padding(bottom = 24.dp)) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Créer une radio")
+                }
+            }
         }
+    }
+
+    if (creatingRadio || editingRadio != null) {
+        RadioEditorDialog(
+            initial = editingRadio,
+            libraryGenres = libraryGenres,
+            onDismiss = { creatingRadio = false; editingRadio = null },
+            onSaved = { creatingRadio = false; editingRadio = null; radiosVersion++ },
+        )
     }
 
     editing?.let { mood ->
@@ -413,6 +461,117 @@ private fun MoodEditorDialog(mood: Mood, libraryGenres: List<String>, onDismiss:
         dismissButton = {
             Row {
                 TextButton(onClick = { MoodStore.reset(context, mood); onSaved() }) { Text("Par défaut") }
+                TextButton(onClick = onDismiss) { Text("Annuler") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun CustomRadioCard(radio: CustomRadio, modifier: Modifier, onPlay: () -> Unit, onEdit: () -> Unit) {
+    Card(modifier = modifier.clickable(onClick = onPlay)) {
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Radio, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Modifier ${radio.name}", modifier = Modifier.size(18.dp))
+                }
+            }
+            Text(radio.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                radio.summary(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Création ou modification d'une radio : nom, genres, période et artistes de départ. */
+@Composable
+private fun RadioEditorDialog(initial: CustomRadio?, libraryGenres: List<String>, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var genres by remember { mutableStateOf(initial?.spec?.genres.orEmpty()) }
+    var from by remember { mutableStateOf(initial?.spec?.yearFrom?.toString().orEmpty()) }
+    var to by remember { mutableStateOf(initial?.spec?.yearTo?.toString().orEmpty()) }
+    var artists by remember { mutableStateOf(initial?.spec?.artists?.joinToString(", ").orEmpty()) }
+    val fromYear = from.toIntOrNull()
+    val toYear = to.toIntOrNull()
+    val yearsOk = (from.isBlank() || fromYear != null) && (to.isBlank() || toYear != null) &&
+        (fromYear == null || toYear == null || fromYear <= toYear)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Nouvelle radio" else "Modifier la radio") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                item {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it }, label = { Text("Nom") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = artists, onValueChange = { artists = it }, label = { Text("Artistes de départ (facultatif)") },
+                        supportingText = { Text("Séparés par des virgules. La radio prend ces artistes et ceux que Deezer juge proches (le nom est envoyé à Deezer).") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = from, onValueChange = { from = it.filter(Char::isDigit).take(4) }, label = { Text("De (année)") },
+                            singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        OutlinedTextField(
+                            value = to, onValueChange = { to = it.filter(Char::isDigit).take(4) }, label = { Text("À (année)") },
+                            singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Genres (aucun : tous)", style = MaterialTheme.typography.labelLarge)
+                }
+                items(libraryGenres, key = { it }) { genre ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { genres = if (genre in genres) genres - genre else genres + genre },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = genre in genres, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                        Text(genre, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && yearsOk,
+                onClick = {
+                    CustomRadios.save(
+                        context,
+                        CustomRadio(
+                            initial?.id ?: CustomRadios.newId(), name.trim(),
+                            RadioSpec(
+                                genres = genres, yearFrom = fromYear, yearTo = toYear,
+                                artists = artists.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                            ),
+                        ),
+                    )
+                    onSaved()
+                },
+            ) { Text("Enregistrer") }
+        },
+        dismissButton = {
+            Row {
+                if (initial != null) TextButton(onClick = { CustomRadios.delete(context, initial.id); onSaved() }) { Text("Supprimer") }
                 TextButton(onClick = onDismiss) { Text("Annuler") }
             }
         },

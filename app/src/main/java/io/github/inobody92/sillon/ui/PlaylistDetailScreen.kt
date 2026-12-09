@@ -35,6 +35,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +69,7 @@ import io.github.inobody92.sillon.data.offlinePlaylistSongs
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.Song
 import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.isUnknown
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -151,6 +154,25 @@ class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Play
         }
     }
 
+    /** Retire de la playlist les titres que le NAS ne connaît plus (en partant de la fin pour garder les positions valables). */
+    fun removeUnknown(onResult: (String) -> Unit) {
+        if (_state.value.fromDevice) {
+            onResult("Le NAS ne répond pas : impossible de modifier la playlist pour l'instant")
+            return
+        }
+        val positions = _state.value.entries.mapIndexedNotNull { i, e -> i.takeIf { e.song.isUnknown() } }.reversed()
+        if (positions.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                writeLock.withLock { positions.forEach { client.removeFromPlaylist(playlist.id, it) } }
+                onResult("${positions.size} titre${if (positions.size > 1) "s" else ""} introuvable${if (positions.size > 1) "s" else ""} retiré${if (positions.size > 1) "s" else ""}")
+            } catch (e: Exception) {
+                onResult("Suppression impossible : ${e.message}")
+            }
+            load()
+        }
+    }
+
     fun remove(index: Int, onResult: (String) -> Unit) {
         if (_state.value.fromDevice) {
             onResult("Le NAS ne répond pas : impossible de modifier la playlist pour l'instant")
@@ -195,6 +217,9 @@ fun PlaylistDetailScreen(
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val songs = state.entries.map { it.song }
+    // Les titres que le NAS ne connaît plus ne se lisent pas : ils sont montrés à part et exclus de la lecture.
+    val playable = songs.filterNot { it.isUnknown() }
+    val unknownCount = songs.size - playable.size
 
     // Cette playlist est « Titres likés » : un cœur touché ailleurs doit la mettre à jour ici.
     val likes by Likes.state.collectAsStateWithLifecycle()
@@ -241,10 +266,19 @@ fun PlaylistDetailScreen(
                         if (!state.loading && state.error == null) {
                             val total = songs.sumOf { it.durationSec }
                             Text(
-                                "${songs.size} titre${if (songs.size > 1) "s" else ""} · ${formatTime(total * 1000L)}",
+                                "${playable.size} titre${if (playable.size > 1) "s" else ""} · ${formatTime(total * 1000L)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (unknownCount > 0) {
+                                Text(
+                                    "$unknownCount titre${if (unknownCount > 1) "s" else ""} introuvable${if (unknownCount > 1) "s" else ""} sur le NAS " +
+                                        "(supprimé${if (unknownCount > 1) "s" else ""} ou renuméroté${if (unknownCount > 1) "s" else ""} après un nouveau scan de la bibliothèque).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                if (!state.fromDevice) TextButton(onClick = { vm.removeUnknown(onMessage) }) { Text("Retirer les introuvables") }
+                            }
                             if (state.fromDevice) {
                                 Text(
                                     if (state.loading) "Titres enregistrés sur ce téléphone · connexion au NAS…"
@@ -263,10 +297,17 @@ fun PlaylistDetailScreen(
                             }
                         }
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = { onPlay(songs, 0) }, enabled = songs.isNotEmpty()) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Lecture")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { onPlay(playable, 0) }, enabled = playable.isNotEmpty()) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Lecture")
+                            }
+                            OutlinedButton(onClick = { onPlay(playable.shuffled(), 0) }, enabled = playable.isNotEmpty()) {
+                                Icon(Icons.Filled.Shuffle, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Aléatoire")
+                            }
                         }
                     }
                 }
@@ -305,17 +346,20 @@ fun PlaylistDetailScreen(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .alpha(if (hidden) 0.4f else 1f)
-                                    .clickable { onPlay(songs, index) }
+                                    .alpha(if (hidden || entry.song.isUnknown()) 0.4f else 1f)
+                                    .clickable(enabled = !entry.song.isUnknown()) {
+                                        // Position dans la liste jouable : les titres introuvables avant celui-ci n'y sont pas.
+                                        onPlay(playable, songs.take(index).count { !it.isUnknown() })
+                                    }
                                     .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 val nowPlaying = LocalNowPlaying.current
-                                val current = nowPlaying.isCurrent(entry.song.id)
+                                val current = !entry.song.isUnknown() && nowPlaying.isCurrent(entry.song.id)
                                 Box(contentAlignment = Alignment.Center) {
                                     CoverImage(
-                                        url = client.songCoverUrl(entry.song.id, withSid = true),
+                                        url = if (entry.song.isUnknown()) null else client.songCoverUrl(entry.song.id, withSid = true),
                                         imageLoader = imageLoader,
                                         contentDescription = null,
                                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
@@ -328,7 +372,7 @@ fun PlaylistDetailScreen(
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        entry.song.title,
+                                        if (entry.song.isUnknown()) "Titre introuvable sur le NAS" else entry.song.title,
                                         color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified,
                                         style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1,
@@ -342,22 +386,24 @@ fun PlaylistDetailScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                LikeButton(entry.song.id, client)
+                                if (!entry.song.isUnknown()) LikeButton(entry.song.id, client)
                                 var menu by remember { mutableStateOf(false) }
                                 Box {
                                     IconButton(onClick = { menu = true }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = "Options")
                                     }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Lire ensuite") },
-                                            onClick = { menu = false; onPlayNext(entry.song) },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Ajouter à la file") },
-                                            onClick = { menu = false; onAddToQueue(entry.song) },
-                                        )
-                                        HideMenuItem(entry.song.id, client) { menu = false }
+                                        if (!entry.song.isUnknown()) {
+                                            DropdownMenuItem(
+                                                text = { Text("Lire ensuite") },
+                                                onClick = { menu = false; onPlayNext(entry.song) },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Ajouter à la file") },
+                                                onClick = { menu = false; onAddToQueue(entry.song) },
+                                            )
+                                            HideMenuItem(entry.song.id, client) { menu = false }
+                                        }
                                         DropdownMenuItem(
                                             text = { Text("Retirer de la playlist") },
                                             onClick = {

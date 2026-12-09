@@ -29,6 +29,24 @@ fun relatedBoost(candidates: Collection<Song>, related: List<String>): Map<Strin
     return out
 }
 
+/**
+ * Artistes que Deezer juge proches de [artist], du plus proche au moins proche. Vide si Deezer ne connaît pas l'artiste,
+ * ne répond pas en 5 s, ou sans réseau. Les réponses sont gardées 30 jours.
+ */
+suspend fun relatedArtistNames(context: Context, artist: String, limit: Int = 25): List<String> {
+    val key = artistNameKey(artist)
+    if (key.isEmpty()) return emptyList()
+    RelatedCache.get(context, key)?.let { return it }
+    val fetched = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+        runCatching {
+            val source = DeezerSource()
+            val found = source.findArtist(artist)
+            if (found == null) emptyList() else source.related(found.id, limit).map { it.name }
+        }.getOrNull()
+    }
+    return fetched?.also { RelatedCache.put(context, key, it) } ?: emptyList()
+}
+
 internal fun namesToJson(names: List<String>): String = JSONArray(names).toString()
 
 internal fun namesFromJson(json: String): List<String> = try {

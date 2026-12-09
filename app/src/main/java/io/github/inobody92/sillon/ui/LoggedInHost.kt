@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Radio
+import android.net.Uri
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material3.AlertDialog
@@ -437,6 +439,12 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                                         Spacer(Modifier.width(8.dp))
                                         Text("Aléatoire")
                                     }
+                                    // Radio dans le style de l'artiste : ses titres et ceux d'artistes proches, sans fin.
+                                    OutlinedButton(onClick = { player.playRadioId("seed:${Uri.encode(name)}") }) {
+                                        Icon(Icons.Filled.Radio, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Radio")
+                                    }
                                     OutlinedButton(onClick = { if (pinned != null) confirmRemove = true else startArtistDownload(name) }) {
                                         Icon(if (pinned != null) Icons.Filled.DownloadDone else Icons.Filled.Download, contentDescription = null)
                                         Spacer(Modifier.width(8.dp))
@@ -483,6 +491,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             libraryGenres = browse.genres.map { it.name },
                             onPlayMix = { songs -> player.play(client, songs, 0) },
                             onPlayRadio = { mood -> player.playRadio(mood) },
+                            onPlayRadioId = { id -> player.playRadioId(id) },
                             onOpenAlbum = { album = it },
                             suggestions = if (downloadServer != null) discoveries.suggestions else emptyList(),
                             discoveriesEnabled = downloadServer != null && discoveryOn,
@@ -541,9 +550,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             // Zone basse : mini-lecteur + navigation.
             Surface(tonalElevation = 3.dp) {
                 Column {
-                    if (playerUi.hasItem) {
-                        MiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
-                    }
+                    AnimatedMiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
                     if (!landscape) NavigationBar {
                         destinations.forEach { (label, icon, index) ->
                             NavigationBarItem(

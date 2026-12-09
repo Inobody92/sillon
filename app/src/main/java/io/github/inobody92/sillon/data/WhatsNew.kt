@@ -26,6 +26,15 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.12.0",
+            listOf(
+                WhatsNewItem("Tes propres radios", "Accueil › Mes radios › Créer une radio : un nom, des genres, une période et des artistes de départ. Sur la page d'un artiste, un bouton Radio lance une radio dans son style.", WhatsNewIcon.DISCOVER),
+                WhatsNewItem("Fermer le lecteur d'un balayage", "Balaye le mini-lecteur vers la droite pour arrêter la musique et le faire disparaître.", WhatsNewIcon.OFFLINE),
+                WhatsNewItem("Lecture aléatoire des playlists", "Un bouton Aléatoire à côté de Lecture.", WhatsNewIcon.DISCOVER),
+                WhatsNewItem("Playlists plus robustes", "Les titres que le NAS ne connaît plus sont signalés et peuvent être retirés d'un geste, et l'index de la bibliothèque se reconstruit après un nouveau scan du NAS.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.11.0",
             listOf(
                 WhatsNewItem("Des titres proches à la suite", "Un titre lancé seul est suivi de 30 titres de ta bibliothèque proches par le genre, l'époque, ton goût et les artistes que Deezer juge proches. Désactivable dans Réglages.", WhatsNewIcon.DISCOVER),

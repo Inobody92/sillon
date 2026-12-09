@@ -67,13 +67,23 @@ object LibraryIndex {
                 try {
                     val total = client.freshSongTotal()
                     val age = System.currentTimeMillis() - (file.takeIf { it.exists() }?.lastModified() ?: 0L)
-                    if (_state.value.ready && _state.value.size == total && age < MAX_AGE_MS) return@withLock
+                    if (_state.value.ready && _state.value.size == total && age < MAX_AGE_MS && !looksRenumbered(client)) return@withLock
                     build(client, total)
                 } catch (_: Exception) {
                     _state.value = _state.value.copy(building = false) // NAS injoignable : on garde l'index existant
                 }
             }
         }
+    }
+
+    /**
+     * Le NAS a-t-il renuméroté ses titres (nouveau scan de la bibliothèque) ? Même nombre de titres, mais les premiers titres
+     * qu'il donne ne sont pas dans l'index : ses identifiants sont périmés (une playlist créée avec eux serait vide).
+     */
+    private suspend fun looksRenumbered(client: SynoClient): Boolean {
+        // Sans le dossier d'attente du bot, que l'index ignore : ses titres seraient pris pour des inconnus.
+        val sample = runCatching { client.libraryPage(0, 8) }.getOrDefault(emptyList()).filterNot { isTempDownloadAlbum(it.album) }
+        return sample.isNotEmpty() && engine.songsByIds(sample.map { it.id }).size < sample.size
     }
 
     private suspend fun build(client: SynoClient, total: Int) {

@@ -58,6 +58,12 @@ data class Song(
     val year: Int = 0,
 )
 
+/**
+ * Entrée de playlist que le NAS ne sait pas décrire (titre supprimé, ou identifiant d'avant une renumérotation de la
+ * bibliothèque) : ni identifiant, ni titre, ni fichier. Elle ne peut pas être lue.
+ */
+fun Song.isUnknown(): Boolean = id.isBlank() || (title.isBlank() && ext.isBlank())
+
 data class Artist(val name: String)
 
 /**

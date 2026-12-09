@@ -19,9 +19,8 @@ import io.github.inobody92.sillon.data.PlayHistory
 import io.github.inobody92.sillon.data.SongWeigher
 import io.github.inobody92.sillon.data.TasteStore
 import io.github.inobody92.sillon.data.artistName
-import io.github.inobody92.sillon.data.DeezerSource
-import io.github.inobody92.sillon.data.RelatedCache
 import io.github.inobody92.sillon.data.artistNameKey
+import io.github.inobody92.sillon.data.relatedArtistNames
 import io.github.inobody92.sillon.data.relatedBoost
 import io.github.inobody92.sillon.data.neighborsInHistory
 import io.github.inobody92.sillon.data.offlineSongs
@@ -31,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import io.github.inobody92.sillon.data.Hidden
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
@@ -104,26 +102,9 @@ class PlayerController(context: Context) {
         )
     }
 
-    /**
-     * Bonus des [candidates] dont l'artiste est proche de celui de [seed] selon Deezer (sans clé). Vide sans réseau ou si
-     * Deezer ne répond pas en 5 s : la série reste alors purement locale. Les réponses sont gardées 30 jours.
-     */
-    private suspend fun relatedBoostFor(seed: Song, candidates: List<Song>): Map<String, Double> {
-        val artist = artistName(seed)
-        val key = artistNameKey(artist)
-        if (key.isEmpty()) return emptyMap()
-        val names = RelatedCache.get(appContext, key) ?: run {
-            val fetched = withTimeoutOrNull(5_000) {
-                runCatching {
-                    val source = DeezerSource()
-                    val found = source.findArtist(artist)
-                    if (found == null) emptyList() else source.related(found.id, 25).map { it.name }
-                }.getOrNull()
-            }
-            fetched?.also { RelatedCache.put(appContext, key, it) } ?: emptyList()
-        }
-        return relatedBoost(candidates, names)
-    }
+    /** Bonus des [candidates] dont l'artiste est proche de celui de [seed] selon Deezer ; vide si Deezer ne répond pas. */
+    private suspend fun relatedBoostFor(seed: Song, candidates: List<Song>): Map<String, Double> =
+        relatedBoost(candidates, relatedArtistNames(appContext, artistName(seed)))
 
     /** Titres à mettre en file : sans les masqués, sauf quand on en ajoute un seul à la main. */
     private fun queueable(songs: List<Song>): List<Song> = if (songs.size == 1) songs else Hidden.visible(songs)
@@ -229,10 +210,19 @@ class PlayerController(context: Context) {
      * Démarre une radio : le service fabrique la première série de titres et la prolonge tout seul
      * (voir PlaybackService). On lui envoie seulement l'identifiant de l'humeur.
      */
-    fun playRadio(mood: io.github.inobody92.sillon.data.Mood) = withController {
-        it.setMediaItem(MediaItem.Builder().setMediaId("radio:${mood.id}").build())
+    fun playRadio(mood: io.github.inobody92.sillon.data.Mood) = playRadioId(mood.id)
+
+    /** Radio par identifiant : une humeur (« energy »), une radio de l'utilisateur (« custom:… ») ou d'un artiste (« seed:… »). */
+    fun playRadioId(radioId: String) = withController {
+        it.setMediaItem(MediaItem.Builder().setMediaId("radio:$radioId").build())
         it.prepare()
         it.play()
+    }
+
+    /** Arrête la lecture et vide la file : le mini-lecteur disparaît (balayage vers la droite). */
+    fun stopAndClear() = withController {
+        it.stop()
+        it.clearMediaItems()
     }
 
     fun skipTo(index: Int) = withController {

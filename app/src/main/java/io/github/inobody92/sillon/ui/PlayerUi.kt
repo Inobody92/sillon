@@ -47,6 +47,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.foundation.background
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +105,29 @@ private fun rememberPosition(player: PlayerController, active: Boolean): Long {
     return position
 }
 
+/**
+ * Le mini-lecteur qui se déplie quand une lecture démarre et se replie en douceur quand elle s'arrête (balayage compris).
+ * Il garde le dernier titre affiché le temps de l'animation de sortie.
+ */
+@Composable
+fun AnimatedMiniPlayer(
+    ui: PlayerUi,
+    player: PlayerController,
+    imageLoader: ImageLoader,
+    onOpen: () -> Unit,
+) {
+    var last by remember { mutableStateOf(ui) }
+    if (ui.hasItem) last = ui
+    AnimatedVisibility(
+        visible = ui.hasItem,
+        enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(220)) + fadeOut(tween(160)),
+    ) {
+        MiniPlayer(last, player, imageLoader, onOpen)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(
     ui: PlayerUi,
@@ -101,7 +137,39 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val position = rememberPosition(player, active = ui.isPlaying)
-    Column(modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    // Balayage vers la droite : ferme le lecteur (arrête la lecture et vide la file), comme YouTube mobile.
+    val dismiss = rememberSwipeToDismissBoxState(
+        positionalThreshold = { width -> width * 0.35f },   // un balayage franc suffit, pas besoin d'aller à mi-écran
+        confirmValueChange = { target ->
+            if (target == SwipeToDismissBoxValue.StartToEnd) {
+                player.stopAndClear()
+                true
+            } else {
+                false
+            }
+        },
+    )
+    SwipeToDismissBox(
+        state = dismiss,
+        modifier = modifier,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {},
+    ) {
+    // Sans fond propre : il glisse sur la même surface que la barre de navigation, sans bande de couleur différente, et
+    // s'estompe en avançant.
+    // L'estompage suit le décalage réel (`progress` vaut 1 au repos : la barre resterait fantôme).
+    var barWidth by remember { mutableFloatStateOf(1f) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .onSizeChanged { barWidth = it.width.toFloat().coerceAtLeast(1f) }
+            .graphicsLayer {
+                val offset = runCatching { dismiss.requireOffset() }.getOrDefault(0f)
+                alpha = 1f - 0.85f * (offset / barWidth).coerceIn(0f, 1f)
+            }
+            .clickable(onClick = onOpen),
+    ) {
         LinearProgressIndicator(
             progress = { if (ui.durationMs > 0) (position.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -136,6 +204,7 @@ fun MiniPlayer(
                 Icon(Icons.Filled.SkipNext, contentDescription = "Suivant")
             }
         }
+    }
     }
 }
 
