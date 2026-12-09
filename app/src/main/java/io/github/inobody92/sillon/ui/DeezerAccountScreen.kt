@@ -71,6 +71,8 @@ fun DeezerAccountScreen(vm: DownloadHubViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     var input by rememberSaveable { mutableStateOf(storedAccount(context)) }
     val busy = phase is AccountPhase.Reading || phase is AccountPhase.Running
+    // Un compte déjà lu est rouvert tel quel, sans relire Deezer : « Actualiser » le relit.
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.openSavedAccount() }
     val analyse = {
         vm.readAccount(input)
         io.github.inobody92.sillon.data.deezerUserId(input)?.let { rememberAccount(context, it) }
@@ -160,13 +162,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(p: Accoun
     val nSongs = tracksToRequest(lists).size
     val nPlaylists = lists.count { it.kind == ImportKind.PLAYLIST }
     item(key = "who") {
-        Text(
-            buildString {
-                append("Compte de ${p.name}")
-                if (p.skipped > 0) append(" · ${plural(p.skipped, "playlist")} illisible${if (p.skipped > 1) "s" else ""} (privée ou supprimée)")
-            },
-            style = MaterialTheme.typography.titleSmall,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                buildString {
+                    append("Compte de ${p.name}")
+                    if (p.skipped > 0) append(" · ${plural(p.skipped, "playlist")} illisible${if (p.skipped > 1) "s" else ""} (privée ou supprimée)")
+                },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                "Lu sur Deezer ${io.github.inobody92.sillon.data.ageLabel(p.readAt)}. Les favoris ou playlists ajoutés depuis n'y sont pas encore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = vm::refreshAccount, enabled = !busy) { Text("Actualiser") }
+                OutlinedButton(onClick = vm::forgetAccount, enabled = !busy) { Text("Changer de compte") }
+            }
+        }
     }
     if (p.plan.playlists.isNotEmpty()) item(key = "h-lists") { Text("Playlists", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
     items(p.plan.playlists, key = { "pl-${it.key}" }) { plan ->

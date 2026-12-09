@@ -26,6 +26,12 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.0",
+            listOf(
+                WhatsNewItem("Compte Deezer retenu", "Le compte analysé est gardé : l'import le rouvre tout de suite, sans relire Deezer. « Actualiser » le relit, « Changer de compte » l'oublie.", WhatsNewIcon.DOWNLOAD),
+            ),
+        ),
+        WhatsNewEntry(
             "1.12.1",
             listOf(
                 WhatsNewItem("Téléchargements hors ligne débloqués", "Les titres que le NAS ne connaît plus ne bloquent plus la file de téléchargement : ils ne sont plus épinglés, et ceux déjà enregistrés sont retirés au lancement.", WhatsNewIcon.OFFLINE),

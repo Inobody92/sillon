@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -140,6 +141,8 @@ sealed interface AccountPhase {
         val existing: Set<String>,
         val pickedLists: Set<String>,
         val pickedAlbums: Set<String>,
+        /** Quand Deezer a été lu pour la dernière fois (0 : à l'instant). */
+        val readAt: Long = 0,
     ) : AccountPhase
     data class Running(val done: Int, val total: Int, val label: String) : AccountPhase
     data class Done(val summary: AccountRunSummary) : AccountPhase
@@ -191,6 +194,8 @@ class DownloadHubViewModel(
     /** Playlists Deezer (recherche, titres). Null : pas d'import de playlist. */
     private val deezer: DeezerSource? = null,
     private val imports: PlaylistImports? = null,
+    /** Compte Deezer déjà lu, pour ne pas le relire à chaque import. */
+    private val accountCache: io.github.inobody92.sillon.data.AccountCache? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DownloadHubState())
@@ -382,11 +387,11 @@ class DownloadHubViewModel(
                 }
                 _account.value = AccountPhase.Reading("Albums favoris…")
                 val albums = try { d.userAlbums(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                LibraryIndex.ensure(library)
-                val plan = planAccount(AccountData(loved, playlists, albums), LibraryIndex.allSongs())
-                val existing = try { library.playlists().map { it.name.lowercase() }.toSet() } catch (_: Exception) { emptySet() }
-                _account.value = AccountPhase.Review(user.name, plan, skipped, existing, defaultPlaylistPicks(plan, existing), defaultAlbumPicks(plan))
-                if (plan.playlists.isEmpty() && plan.albums.isEmpty()) {
+                val saved = io.github.inobody92.sillon.data.SavedAccount(id, user.name, System.currentTimeMillis(), skipped, AccountData(loved, playlists, albums))
+                // Rien à garder si le compte est vide (profil privé) : on relira à la prochaine tentative.
+                if (loved.isNotEmpty() || playlists.isNotEmpty() || albums.isNotEmpty()) accountCache?.save(saved)
+                showSaved(saved)
+                if (_account.value.let { it is AccountPhase.Review && it.plan.playlists.isEmpty() && it.plan.albums.isEmpty() }) {
                     _accountError.value = "Rien à importer : ce compte n'a aucun favori ni playlist visible. Les favoris doivent être rendus publics dans les paramètres de confidentialité de Deezer."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -396,6 +401,43 @@ class DownloadHubViewModel(
                 _accountError.value = "${e.message ?: "Deezer injoignable"}. Le profil et les favoris doivent être publics (Deezer > Paramètres > Confidentialité)."
             }
         }
+    }
+
+    /** Affiche le compte [saved] : ce qui est déjà dans la bibliothèque est recalculé maintenant, Deezer n'est pas relu. */
+    private suspend fun showSaved(saved: io.github.inobody92.sillon.data.SavedAccount) {
+        LibraryIndex.ensure(library)
+        // L'index se charge depuis le disque au démarrage : sans lui, tout paraîtrait « à télécharger ».
+        kotlinx.coroutines.withTimeoutOrNull(8_000) { LibraryIndex.state.first { it.ready } }
+        val plan = planAccount(saved.data, LibraryIndex.allSongs())
+        val existing = try { library.playlists().map { it.name.lowercase() }.toSet() } catch (_: Exception) { emptySet() }
+        _account.value = AccountPhase.Review(
+            saved.name, plan, saved.skipped, existing, defaultPlaylistPicks(plan, existing), defaultAlbumPicks(plan), saved.readAt,
+        )
+    }
+
+    /** Le compte déjà lu, s'il y en a un : affiché sans relire Deezer. Faux s'il n'y en a pas. */
+    fun openSavedAccount(): Boolean {
+        val saved = accountCache?.load() ?: return false
+        if (_account.value !is AccountPhase.Idle) return true
+        viewModelScope.launch { showSaved(saved) }
+        return true
+    }
+
+    /** Le compte retenu (pour afficher son numéro dans le formulaire), s'il y en a un. */
+    fun savedAccountId(): String? = accountCache?.load()?.userId
+
+    /** Relit Deezer pour le compte retenu (bouton « Actualiser »). */
+    fun refreshAccount() {
+        val id = accountCache?.load()?.userId ?: return
+        readAccount(id)
+    }
+
+    /** Oublie le compte retenu : le formulaire revient. */
+    fun forgetAccount() {
+        if (_account.value is AccountPhase.Running || _account.value is AccountPhase.Reading) return
+        accountCache?.clear()
+        _account.value = AccountPhase.Idle
+        _accountError.value = null
     }
 
     fun toggleAccountPlaylist(key: String) = _account.update { p ->
@@ -408,8 +450,10 @@ class DownloadHubViewModel(
 
     fun resetAccount() {
         if (_account.value is AccountPhase.Running || _account.value is AccountPhase.Reading) return
-        _account.value = AccountPhase.Idle
         _accountError.value = null
+        // Un compte retenu : on y revient (recalculé), sans relire Deezer ; sinon le formulaire.
+        val saved = accountCache?.load()
+        if (saved != null) viewModelScope.launch { showSaved(saved) } else _account.value = AccountPhase.Idle
     }
 
     fun stopAccountImport() { stopAccount = true }
