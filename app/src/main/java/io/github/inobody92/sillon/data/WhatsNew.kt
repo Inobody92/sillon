@@ -26,6 +26,12 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.12.1",
+            listOf(
+                WhatsNewItem("Téléchargements hors ligne débloqués", "Les titres que le NAS ne connaît plus ne bloquent plus la file de téléchargement : ils ne sont plus épinglés, et ceux déjà enregistrés sont retirés au lancement.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.12.0",
             listOf(
                 WhatsNewItem("Tes propres radios", "Accueil › Mes radios › Créer une radio : un nom, des genres, une période et des artistes de départ. Sur la page d'un artiste, un bouton Radio lance une radio dans son style.", WhatsNewIcon.DISCOVER),

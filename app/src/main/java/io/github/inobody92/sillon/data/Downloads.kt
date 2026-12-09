@@ -121,7 +121,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         for (attempt in 1..2) {
             val url = client.streamUrl(song.id, song.ext, AudioQuality.ORIGINAL) ?: return@withContext false
             client.http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                if (!resp.isSuccessful) {
+                    // Ce titre précisément est refusé (inconnu, supprimé) : on l'abandonne au lieu de relancer toute la file.
+                    if (resp.code in 400..499 && resp.code != 401 && resp.code != 403 && resp.code != 408 && resp.code != 429) {
+                        part.delete()
+                        return@withContext false
+                    }
+                    throw IOException("HTTP ${resp.code}")
+                }
                 val type = resp.header("Content-Type").orEmpty()
                 if (type.contains("json") || type.startsWith("text")) {
                     client.refreshSession()
