@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,7 +107,6 @@ private const val SPIN_DOWN_MS = 900
  */
 private val SpinUpEasing = Easing { t -> t * t }
 private val SpinDownEasing = Easing { t -> 1f - (1f - t) * (1f - t) }
-private fun spinMs(rpm: Float) = (60_000f / rpm).toInt()
 private fun spinUpDeg(rpm: Float) = 360f * rpm / 60f * SPIN_UP_MS / 1000f / 2f
 private fun spinDownDeg(rpm: Float) = 360f * rpm / 60f * SPIN_DOWN_MS / 1000f / 2f
 
@@ -143,9 +143,15 @@ fun Turntable(
         if (playing) {
             // Démarrage progressif, puis rotation continue à vitesse constante.
             angle.animateTo(angle.value + spinUpDeg(rpm), tween(SPIN_UP_MS, easing = SpinUpEasing))
+            // Rotation continue, calculée image par image d'après le temps écoulé : relancer une animation à chaque tour
+            // ferait une image sans mouvement entre deux tours (visible surtout à 78 tours).
+            val degPerNs = 360f * rpm / 60f / 1_000_000_000f
+            var last = withFrameNanos { it }
             while (true) {
-                angle.snapTo(angle.value % 360f)
-                angle.animateTo(angle.value + 360f, tween(spinMs(rpm), easing = LinearEasing))
+                val now = withFrameNanos { it }
+                val dt = (now - last).coerceIn(0L, 100_000_000L)
+                last = now
+                angle.snapTo((angle.value + degPerNs * dt) % 360f)
             }
         } else {
             // Le disque ralentit avant de s'arrêter, comme un plateau qu'on freine.
