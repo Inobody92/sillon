@@ -101,12 +101,11 @@ data class AccountPlan(val playlists: List<PlaylistPlan>, val albums: List<Album
 private fun norm(s: String) = SearchEngine.norm(s)
 
 /** Un album est « présent » si la bibliothèque en contient l'essentiel (60 % des titres si le nombre est connu, sinon un titre). */
-fun albumPresent(a: DzFavAlbum, library: List<Song>): Boolean {
-    val title = norm(baseTitle(a.title))
+fun albumPresent(a: DzFavAlbum, library: List<Song>): Boolean = albumPresent(a, LibraryMatchIndex(library))
+
+fun albumPresent(a: DzFavAlbum, index: LibraryMatchIndex): Boolean {
     val artist = norm(a.artist)
-    val have = library.count { s ->
-        if (norm(baseTitle(s.album)) != title) return@count false
-        val who = norm(s.albumArtist.ifBlank { s.artist })
+    val have = index.albumArtists[norm(baseTitle(a.title))].orEmpty().count { who ->
         artist.isEmpty() || who.isEmpty() || who.contains(artist) || artist.contains(who)
     }
     val needed = a.tracks?.takeIf { it > 0 }?.let { maxOf(1, Math.ceil(it * 0.6).toInt()) } ?: 1
@@ -114,20 +113,21 @@ fun albumPresent(a: DzFavAlbum, library: List<Song>): Boolean {
 }
 
 fun planAccount(data: AccountData, library: List<Song>): AccountPlan {
+    val index = LibraryMatchIndex(library)
     val playlists = ArrayList<PlaylistPlan>()
     if (data.loved.isNotEmpty()) {
-        playlists += plan("loved", Likes.NAME, data.loved, library, true, null, ImportKind.LIKES)
-        playlists += plan("loved-playlist", LOVED_NAME, data.loved, library, true, null, ImportKind.PLAYLIST)
+        playlists += plan("loved", Likes.NAME, data.loved, index, true, null, ImportKind.LIKES)
+        playlists += plan("loved-playlist", LOVED_NAME, data.loved, index, true, null, ImportKind.PLAYLIST)
     }
     for ((info, tracks) in data.playlists) {
         if (info.loved) continue // déjà couverte par `loved`
-        if (tracks.isNotEmpty()) playlists += plan("pl-${info.id}", info.title, tracks, library, false, info.owner, ImportKind.PLAYLIST)
+        if (tracks.isNotEmpty()) playlists += plan("pl-${info.id}", info.title, tracks, index, false, info.owner, ImportKind.PLAYLIST)
     }
-    return AccountPlan(playlists, data.albums.map { AlbumPlan(it, albumPresent(it, library)) })
+    return AccountPlan(playlists, data.albums.map { AlbumPlan(it, albumPresent(it, index)) })
 }
 
-private fun plan(key: String, name: String, tracks: List<DzTrack>, library: List<Song>, loved: Boolean, owner: String?, kind: ImportKind): PlaylistPlan {
-    val m = matchPlaylist(tracks, library)
+private fun plan(key: String, name: String, tracks: List<DzTrack>, index: LibraryMatchIndex, loved: Boolean, owner: String?, kind: ImportKind): PlaylistPlan {
+    val m = matchPlaylist(tracks, index)
     return PlaylistPlan(key, name, tracks, m.songIds.size, m.missing, loved, owner, kind)
 }
 

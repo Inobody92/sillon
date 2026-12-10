@@ -408,7 +408,9 @@ class DownloadHubViewModel(
         LibraryIndex.ensure(library)
         // L'index se charge depuis le disque au démarrage : sans lui, tout paraîtrait « à télécharger ».
         kotlinx.coroutines.withTimeoutOrNull(8_000) { LibraryIndex.state.first { it.ready } }
-        val plan = planAccount(saved.data, LibraryIndex.allSongs())
+        // Des milliers de comparaisons : jamais sur le thread principal (viewModelScope), sinon l'app ne répond plus.
+        val songs = LibraryIndex.allSongs()
+        val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { planAccount(saved.data, songs) }
         val existing = try { library.playlists().map { it.name.lowercase() }.toSet() } catch (_: Exception) { emptySet() }
         _account.value = AccountPhase.Review(
             saved.name, plan, saved.skipped, existing, defaultPlaylistPicks(plan, existing), defaultAlbumPicks(plan), saved.readAt,
@@ -442,6 +444,22 @@ class DownloadHubViewModel(
 
     fun toggleAccountPlaylist(key: String) = _account.update { p ->
         if (p is AccountPhase.Review) p.copy(pickedLists = if (key in p.pickedLists) p.pickedLists - key else p.pickedLists + key) else p
+    }
+
+    /** Coche toutes les playlists du compte, ou les décoche si elles le sont déjà toutes. */
+    fun setAllAccountPlaylists() = _account.update { p ->
+        if (p is AccountPhase.Review) {
+            val all = p.plan.playlists.map { it.key }.toSet()
+            p.copy(pickedLists = if (p.pickedLists.containsAll(all)) emptySet() else all)
+        } else p
+    }
+
+    /** Idem pour les albums favoris. */
+    fun setAllAccountAlbums() = _account.update { p ->
+        if (p is AccountPhase.Review) {
+            val all = p.plan.albums.map { it.album.id }.toSet()
+            p.copy(pickedAlbums = if (p.pickedAlbums.containsAll(all)) emptySet() else all)
+        } else p
     }
 
     fun toggleAccountAlbum(id: String) = _account.update { p ->

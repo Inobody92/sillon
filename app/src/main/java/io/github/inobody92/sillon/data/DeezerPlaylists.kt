@@ -78,10 +78,28 @@ suspend fun DeezerSource.playlistTracks(id: String, max: Int = PLAYLIST_MAX_TRAC
 /** Résultat du rapprochement entre une playlist Deezer et la bibliothèque : titres retrouvés (dans l'ordre) et manquants. */
 data class PlaylistMatch(val songIds: List<String>, val missing: List<DzTrack>)
 
-fun matchPlaylist(tracks: List<DzTrack>, local: List<Song>): PlaylistMatch {
+fun matchPlaylist(tracks: List<DzTrack>, local: List<Song>): PlaylistMatch = matchPlaylist(tracks, LibraryMatchIndex(local))
+
+/**
+ * Bibliothèque indexée une fois pour toutes (titres et albums normalisés) : comparer un compte Deezer entier, c'est des
+ * milliers de recherches, qui ne doivent pas renormaliser toute la bibliothèque à chaque fois.
+ */
+class LibraryMatchIndex(local: List<Song>) {
+    private val norm = SearchEngine.Companion::norm
+    val byTitle: Map<String, List<Song>> = local.groupBy { norm(it.title) }
+    val byBase: Map<String, List<Song>> = local.groupBy { norm(baseTitle(it.title)) }
+
+    /** Titre d'album normalisé → artistes (normalisés) de chacun de ses titres. */
+    val albumArtists: Map<String, List<String>> = HashMap<String, MutableList<String>>().also { m ->
+        for (s in local) {
+            if (s.album.isBlank()) continue
+            m.getOrPut(norm(baseTitle(s.album))) { ArrayList() }.add(norm(s.albumArtist.ifBlank { s.artist }))
+        }
+    }
+}
+
+fun matchPlaylist(tracks: List<DzTrack>, index: LibraryMatchIndex): PlaylistMatch {
     val norm = SearchEngine.Companion::norm
-    val byTitle = local.groupBy { norm(it.title) }
-    val byBase = local.groupBy { norm(baseTitle(it.title)) }
     val ids = LinkedHashSet<String>()
     val missing = ArrayList<DzTrack>()
     for (t in tracks) {
@@ -90,8 +108,8 @@ fun matchPlaylist(tracks: List<DzTrack>, local: List<Song>): PlaylistMatch {
             val a = norm(s.artist)
             return a.contains(artist) || artist.contains(a) || a.isEmpty() || artist.isEmpty()
         }
-        val found = byTitle[norm(t.title)]?.firstOrNull(::sameArtist)
-            ?: byBase[norm(baseTitle(t.title))]?.firstOrNull(::sameArtist)
+        val found = index.byTitle[norm(t.title)]?.firstOrNull(::sameArtist)
+            ?: index.byBase[norm(baseTitle(t.title))]?.firstOrNull(::sameArtist)
         if (found != null) ids += found.id else missing += t
     }
     return PlaylistMatch(ids.toList(), missing)

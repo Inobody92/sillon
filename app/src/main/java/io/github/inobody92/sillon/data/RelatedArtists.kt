@@ -9,8 +9,11 @@ import org.json.JSONObject
  * Artistes proches d'un artiste selon Deezer (API publique, sans clé) : ce que les auditeurs de l'un écoutent aussi.
  * Deezer reçoit le nom de l'artiste du titre lancé, rien d'autre.
  */
+private val NOT_ALNUM_OR_SPACE = Regex("[^a-z0-9 ]")
+private val SPACES = Regex("\\s+")
+
 fun artistNameKey(name: String): String =
-    normalizeKey(name).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    normalizeKey(name).replace(NOT_ALNUM_OR_SPACE, " ").replace(SPACES, " ").trim()
 
 /**
  * Bonus de proximité des titres de la bibliothèque dont l'artiste figure parmi les [related] (du plus proche au moins

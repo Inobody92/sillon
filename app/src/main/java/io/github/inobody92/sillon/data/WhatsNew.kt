@@ -26,6 +26,13 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.1",
+            listOf(
+                WhatsNewItem("Plus de gel sur le compte Deezer", "L'écran « Importer mon compte Deezer » ne fige plus l'application : le calcul de ce qui est déjà dans ta bibliothèque est beaucoup plus rapide et ne bloque plus l'écran.", WhatsNewIcon.DOWNLOAD),
+                WhatsNewItem("Tout cocher / tout décocher", "Un bouton par section (playlists, albums favoris) pour tout sélectionner ou tout désélectionner d'un coup.", WhatsNewIcon.DOWNLOAD),
+            ),
+        ),
+        WhatsNewEntry(
             "1.13.0",
             listOf(
                 WhatsNewItem("Compte Deezer retenu", "Le compte analysé est gardé : l'import le rouvre tout de suite, sans relire Deezer. « Actualiser » le relit, « Changer de compte » l'oublie.", WhatsNewIcon.DOWNLOAD),

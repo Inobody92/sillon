@@ -181,7 +181,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(p: Accoun
             }
         }
     }
-    if (p.plan.playlists.isNotEmpty()) item(key = "h-lists") { Text("Playlists", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+    if (p.plan.playlists.isNotEmpty()) item(key = "h-lists") {
+        SectionHeader("Playlists", p.plan.playlists.all { it.key in p.pickedLists }, !busy, vm::setAllAccountPlaylists)
+    }
     items(p.plan.playlists, key = { "pl-${it.key}" }) { plan ->
         PickRow(
             checked = plan.key in p.pickedLists,
@@ -191,7 +193,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(p: Accoun
             onToggle = { vm.toggleAccountPlaylist(plan.key) },
         )
     }
-    if (p.plan.albums.isNotEmpty()) item(key = "h-albums") { Text("Albums favoris", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+    if (p.plan.albums.isNotEmpty()) item(key = "h-albums") {
+        SectionHeader("Albums favoris", p.plan.albums.all { it.album.id in p.pickedAlbums }, !busy, vm::setAllAccountAlbums)
+    }
     items(p.plan.albums, key = { "al-${it.album.id}" }) { a ->
         PickRow(
             checked = a.album.id in p.pickedAlbums,
@@ -221,6 +225,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(p: Accoun
                 OutlinedButton(onClick = vm::resetAccount, enabled = !busy) { Text("Annuler") }
             }
         }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, allChecked: Boolean, enabled: Boolean, onToggleAll: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        androidx.compose.material3.TextButton(onClick = onToggleAll, enabled = enabled) { Text(if (allChecked) "Tout décocher" else "Tout cocher") }
     }
 }
 
