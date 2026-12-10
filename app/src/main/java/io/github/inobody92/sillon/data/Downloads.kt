@@ -66,6 +66,12 @@ object Downloads {
         OfflineStore.unpin(collectionId)
     }
 
+    /** Relance la file si des titres attendent : à chaque ouverture de l'application, au cas où un passage se serait arrêté. */
+    fun resumePending(context: Context) {
+        OfflineStore.init(context)
+        if (OfflineStore.state.value.pendingCount > 0) schedule(context)
+    }
+
     /**
      * Lance (ou relance) le téléchargement des titres en attente. Avec [replace], la contrainte réseau est
      * recalculée : à utiliser quand l'utilisateur change l'option « Wi-Fi uniquement ».
@@ -101,13 +107,23 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         while (true) {
             // On relit la file à chaque tour : des titres peuvent avoir été ajoutés pendant le téléchargement.
             val song = OfflineStore.nextPending() ?: break
-            setForeground(foregroundInfo(ctx, song.title, done, done + OfflineStore.state.value.pendingCount))
+            // L'avant-plan est un confort (notification, priorité) : Android peut le refuser (application en arrière-plan,
+            // limite de durée) sans que ce soit une raison d'abandonner la file.
+            try {
+                setForeground(foregroundInfo(ctx, song.title, done, done + OfflineStore.state.value.pendingCount))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             val ok = try {
                 fetch(client, song)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
                 return Result.retry() // réseau perdu : WorkManager réessaiera plus tard
+            } catch (_: Exception) {
+                // Erreur inattendue sur CE titre (fichier, disque…) : on l'écarte plutôt que de tuer toute la file.
+                false
             }
             if (ok) done++ else OfflineStore.skip(song)
         }

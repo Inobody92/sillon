@@ -447,26 +447,26 @@ fun NowPlayingScreen(
                 }
             }
         } else {
-            // Empilé : le visuel ne dépasse jamais 45 % de la hauteur, sinon les commandes sortent de l'écran sur une fenêtre peu haute
-            // (écran partagé, tablette) ; la colonne est centrée et plafonnée en largeur sur les fenêtres larges.
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                val side = minOf(maxWidth - 48.dp, maxHeight * 0.45f)
+            // Empilé : les commandes gardent toujours leur taille (même avec un titre sur 2 lignes ou une fenêtre peu haute) ;
+            // le visuel prend ce qu'il reste, en carré. La colonne est centrée et plafonnée en largeur sur les fenêtres larges.
+            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.fillMaxHeight().widthIn(max = 560.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     topBar()
-                    Spacer(Modifier.weight(0.5f))
-                    Box(Modifier.size(side)) { visualBlock(Modifier.fillMaxSize()) }
-                    Spacer(Modifier.height(24.dp))
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(minOf(maxWidth, maxHeight)), contentAlignment = Alignment.Center) {
+                            visualBlock(Modifier.fillMaxSize())
+                        }
+                    }
                     titleBlock()
-                    Spacer(Modifier.weight(0.4f))
+                    Spacer(Modifier.height(12.dp))
                     seekBlock()
-                    Spacer(Modifier.weight(0.6f))
+                    Spacer(Modifier.height(8.dp))
                     transportBlock()
-                    Spacer(Modifier.weight(0.5f))
+                    Spacer(Modifier.height(8.dp))
                     optionsBlock()
-                    Spacer(Modifier.weight(0.4f))
                 }
             }
         }

@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)   // pas après une simple rotation
         AppSettings.init(applicationContext)
         OfflineStore.init(applicationContext)
+        io.github.inobody92.sillon.data.Downloads.resumePending(applicationContext)
         Likes.init(applicationContext)
         LibraryIndex.init(applicationContext)
         io.github.inobody92.sillon.data.TasteStore.init(applicationContext)

@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.inobody92.sillon.data.SynoClient
 import io.github.inobody92.sillon.data.PlayerVisual
+import io.github.inobody92.sillon.data.TurntableSpeed
 import io.github.inobody92.sillon.data.UpdateChecker
 import io.github.inobody92.sillon.data.ThemeMode
 
@@ -69,6 +70,7 @@ fun SettingsScreen(
     val theme by AppSettings.theme.collectAsStateWithLifecycle()
     val dynamicColors by AppSettings.dynamicColors.collectAsStateWithLifecycle()
     val visual by AppSettings.playerVisual.collectAsStateWithLifecycle()
+    val turntableSpeed by AppSettings.turntableSpeed.collectAsStateWithLifecycle()
     val wifiOnly by AppSettings.downloadWifiOnly.collectAsStateWithLifecycle()
     val autoLikes by AppSettings.autoDownloadLikes.collectAsStateWithLifecycle()
     val similarAfterSingle by AppSettings.similarAfterSingle.collectAsStateWithLifecycle()
@@ -115,6 +117,12 @@ fun SettingsScreen(
                 Section("Écran de lecture")
                 PlayerVisual.entries.forEach { v ->
                     OptionRow(v.label, selected = visual == v) { AppSettings.setPlayerVisual(v) }
+                }
+                if (visual == PlayerVisual.TURNTABLE) {
+                    Section("Vitesse du vinyle")
+                    TurntableSpeed.entries.forEach { sp ->
+                        OptionRow(sp.label, selected = turntableSpeed == sp) { AppSettings.setTurntableSpeed(sp) }
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

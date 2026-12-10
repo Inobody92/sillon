@@ -17,6 +17,13 @@ enum class PlayerVisual(val label: String) {
     COVER("Pochette"),
 }
 
+/** Vitesse de rotation de la platine vinyle, en tours par minute (33 1/3, 45 ou 78 : les trois vitesses des disques). */
+enum class TurntableSpeed(val rpm: Float, val label: String) {
+    RPM_33(100f / 3f, "33 tours (lent)"),
+    RPM_45(45f, "45 tours"),
+    RPM_78(78f, "78 tours (rapide)"),
+}
+
 /**
  * Couleurs d'accent choisies par l'utilisateur (ARGB), null = celles de Sillon. [updatedAt] sert à la synchronisation
  * avec le NAS : la modification la plus récente l'emporte.
@@ -58,6 +65,9 @@ object AppSettings {
 
     private val _playerVisual = MutableStateFlow(PlayerVisual.TURNTABLE)
     val playerVisual: StateFlow<PlayerVisual> = _playerVisual.asStateFlow()
+
+    private val _turntableSpeed = MutableStateFlow(TurntableSpeed.RPM_45)
+    val turntableSpeed: StateFlow<TurntableSpeed> = _turntableSpeed.asStateFlow()
 
     private val _eqEnabled = MutableStateFlow(false)
     val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
@@ -123,6 +133,8 @@ object AppSettings {
         _eqEnabled.value = prefs.getBoolean(K_EQ_ON, false)
         _eqPreset.value = prefs.getString(K_EQ_PRESET, null) ?: EqPresets.NEUTRAL_ID
         _eqGains.value = EqPresets.decode(prefs.getString(K_EQ_GAINS, null))
+        _turntableSpeed.value = prefs.getString(K_TURNTABLE_SPEED, null)
+            ?.let { name -> TurntableSpeed.entries.firstOrNull { it.name == name } } ?: TurntableSpeed.RPM_45
         _playerVisual.value = prefs.getString(K_VISUAL, null)
             ?.let { name -> PlayerVisual.entries.firstOrNull { it.name == name } }
             // Ancien réglage booléen : platine ou pochette seule.
@@ -142,6 +154,11 @@ object AppSettings {
     fun setPlayerVisual(value: PlayerVisual) {
         _playerVisual.value = value
         prefs.edit().putString(K_VISUAL, value.name).apply()
+    }
+
+    fun setTurntableSpeed(value: TurntableSpeed) {
+        _turntableSpeed.value = value
+        prefs.edit().putString(K_TURNTABLE_SPEED, value.name).apply()
     }
 
     fun setCheckUpdates(value: Boolean) {
@@ -267,6 +284,7 @@ object AppSettings {
     private const val K_ACCENT_AT = "accent_updated_at"
     private const val K_TURNTABLE = "turntable"
     private const val K_VISUAL = "player_visual"
+    private const val K_TURNTABLE_SPEED = "turntable_speed"
     private const val K_CHECK_UPDATES = "check_updates"
     private const val K_LAST_UPDATE = "last_update_check"
     private const val K_IGNORED_UPDATE = "ignored_update"

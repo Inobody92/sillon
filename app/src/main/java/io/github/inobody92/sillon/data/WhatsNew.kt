@@ -26,6 +26,14 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.2",
+            listOf(
+                WhatsNewItem("Vitesse du vinyle", "Dans les réglages, choisis la vitesse de rotation de la platine : 33, 45 ou 78 tours.", WhatsNewIcon.VINYL),
+                WhatsNewItem("Lecteur : boutons à leur taille", "Avec un titre sur deux lignes ou un écran peu haut, les boutons du bas ne sont plus écrasés : la pochette prend la place restante.", WhatsNewIcon.VINYL),
+                WhatsNewItem("Téléchargements hors ligne relancés", "La file d'attente reprend à chaque ouverture de l'application, et un titre en erreur n'arrête plus tout le reste.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.13.1",
             listOf(
                 WhatsNewItem("Plus de gel sur le compte Deezer", "L'écran « Importer mon compte Deezer » ne fige plus l'application : le calcul de ce qui est déjà dans ta bibliothèque est beaucoup plus rapide et ne bloque plus l'écran.", WhatsNewIcon.DOWNLOAD),
