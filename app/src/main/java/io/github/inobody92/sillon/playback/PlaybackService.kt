@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Call
 import java.io.IOException
 
@@ -87,6 +89,8 @@ class PlaybackService : MediaLibraryService() {
     private var saveJob: Job? = null
     private lateinit var prefetchSources: CacheDataSource.Factory
     private val prefetchJobs = mutableMapOf<String, Job>()
+    /** Un seul préchargement à la fois : le titre en cours garde toute la bande passante. */
+    private val prefetchGate = Semaphore(1)
 
     // Minuteur de sommeil : état gardé dans le service pour survivre à la fermeture de l'écran.
     private var sleepJob: Job? = null
@@ -130,6 +134,7 @@ class PlaybackService : MediaLibraryService() {
             .setCacheKeyFactory { spec -> AudioCache.keyFor(applicationContext, spec.uri.toString()) }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         prefetchSources = cacheFactory
+        HeadWarmer.attach(cacheFactory)
         // Titre téléchargé : on lit le fichier local, sans cache ni NAS (marche hors connexion).
         val offlineResolver = ResolvingDataSource.Resolver { spec: DataSpec ->
             if (spec.uri.scheme != MediaItems.SCHEME) {
@@ -287,6 +292,8 @@ class PlaybackService : MediaLibraryService() {
         if (player !is ExoPlayer) return // vers un Chromecast, c'est lui qui lit : rien à précharger sur le téléphone
         val timeline = player.currentTimeline
         if (timeline.isEmpty) return
+        // Le titre en cours d'abord : on ne précharge qu'une fois qu'il est prêt (onPlaybackStateChanged relance l'appel).
+        if (player.playbackState != Player.STATE_READY) return
         val targets = mutableListOf<MediaItem>()
         var index = player.currentMediaItemIndex
         for (i in 0 until PREFETCH_AHEAD) {
@@ -302,10 +309,13 @@ class PlaybackService : MediaLibraryService() {
             if (prefetchJobs.containsKey(id) || OfflineStore.file(id) != null) continue
             val job = scope.launch(Dispatchers.IO) {
                 try {
-                    val source = prefetchSources.createDataSource()
-                    val writer = CacheWriter(source, DataSpec.Builder().setUri(uri).build(), ByteArray(64 * 1024), null)
-                    coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
-                    writer.cache()
+                    delay(PREFETCH_DELAY_MS)
+                    prefetchGate.withPermit {
+                        val source = prefetchSources.createDataSource()
+                        val writer = CacheWriter(source, DataSpec.Builder().setUri(uri).build(), ByteArray(64 * 1024), null)
+                        coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
+                        writer.cache()
+                    }
                 } catch (_: Exception) {
                     // Réseau coupé ou titre indisponible : la lecture normale réessaiera le moment venu.
                 } finally {
@@ -515,6 +525,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        HeadWarmer.attach(null)
         equalizer.release()
         prefetchJobs.values.forEach { it.cancel() }
         session?.player?.let { p -> QueueStore.snapshot(p)?.let { QueueStore.write(applicationContext, it) } }
@@ -740,6 +751,7 @@ class PlaybackService : MediaLibraryService() {
         const val SLEEP_QUEUE = MediaItems.SLEEP_QUEUE
         const val RADIO_LOW_WATER = 5
         const val PREFETCH_AHEAD = 2
+        const val PREFETCH_DELAY_MS = 3_000L
         const val SLEEP_FADE_MS = 8_000L
         val LIKE_COMMAND = SessionCommand("sillon.TOGGLE_LIKE", Bundle.EMPTY)
         val SLEEP_COMMAND = SessionCommand("sillon.SLEEP", Bundle.EMPTY)

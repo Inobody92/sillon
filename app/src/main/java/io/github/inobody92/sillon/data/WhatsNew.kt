@@ -26,6 +26,13 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.4",
+            listOf(
+                WhatsNewItem("Mix du jour : lecture immédiate", "Le début des deux premiers titres du mix est préparé dès son affichage : « Écouter » démarre en une fraction de seconde, même en 5G.", WhatsNewIcon.DISCOVER),
+                WhatsNewItem("Un démarrage plus fluide", "Les titres suivants se préchargent un à un, une fois le titre en cours prêt, pour ne plus lui prendre de débit. Le calcul du mix ne fige plus l'écran.", WhatsNewIcon.DOWNLOAD),
+            ),
+        ),
+        WhatsNewEntry(
             "1.13.3",
             listOf(
                 WhatsNewItem("Réduire le lecteur d'un glissement", "Sur la platine, glisse vers le bas pour refermer l'écran de lecture. Le bras garde la main pour avancer dans le titre.", WhatsNewIcon.VINYL),

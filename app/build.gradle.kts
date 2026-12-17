@@ -26,8 +26,8 @@ android {
         applicationId = "io.github.inobody92.sillon$appIdSuffix"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.13.3"
+        versionCode = 26
+        versionName = "1.13.4"
     }
 
     signingConfigs {

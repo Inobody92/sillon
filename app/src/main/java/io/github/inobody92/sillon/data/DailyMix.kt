@@ -1,6 +1,8 @@
 package io.github.inobody92.sillon.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.time.LocalDate
 import kotlin.random.Random
@@ -19,7 +21,7 @@ object DailyMix {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("sillon_mix", Context.MODE_PRIVATE)
 
-    suspend fun get(context: Context, client: SynoClient, regenerate: Boolean = false): List<Song> {
+    suspend fun get(context: Context, client: SynoClient, regenerate: Boolean = false): List<Song> = withContext(Dispatchers.Default) {
         TasteStore.init(context) // charge aussi les titres masqués
         val prefs = prefs(context)
         val today = LocalDate.now().toString()
@@ -30,7 +32,7 @@ object DailyMix {
             if (saved != null) {
                 // Un titre masqué depuis la génération du mix en est retiré.
                 val songs = Hidden.visible(runCatching { songsFromJson(JSONArray(saved)) }.getOrDefault(emptyList()))
-                if (songs.isNotEmpty()) return songs
+                if (songs.isNotEmpty()) return@withContext songs
             }
         }
 
@@ -57,6 +59,6 @@ object DailyMix {
                 .remove("ids")
                 .apply()
         }
-        return chosen
+        chosen
     }
 }

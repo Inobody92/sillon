@@ -121,6 +121,7 @@ class HomeViewModel(app: Application, private val client: SynoClient) : AndroidV
             try {
                 val mix = DailyMix.get(getApplication(), client, regenerate)
                 _state.update { it.copy(mix = mix, loading = false) }
+                io.github.inobody92.sillon.playback.HeadWarmer.warm(mix.take(2)) // le début des 2 premiers titres, pour « Écouter » instantané
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Impossible de préparer le mix") }
             }
