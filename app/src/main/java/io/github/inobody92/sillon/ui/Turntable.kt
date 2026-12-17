@@ -127,6 +127,8 @@ fun Turntable(
     /** Toucher l'étiquette (la pochette au centre du disque). Le reste du disque lance ou met en pause. */
     onCoverClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Glissement vers le bas ailleurs que sur le bras : réduit l'écran de lecture. */
+    onSwipeDown: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // Le détecteur de tap n'est créé qu'une fois : il doit lire la valeur courante, pas celle du premier titre.
@@ -213,6 +215,7 @@ fun Turntable(
             }
             .pointerInput(Unit) {
                 var grabbing = false
+                var swipeY = 0f
                 detectDragGestures(
                     onDragStart = { start ->
                         val w = size.width.toFloat()
@@ -223,9 +226,11 @@ fun Turntable(
                         val tip = pivot + Offset(cos(a), sin(a)) * (Arm.LEN * g.r)
                         // On n'attrape le bras que si le doigt est près de lui (sinon c'est un simple geste sur le disque).
                         grabbing = distanceToSegment(start, pivot, tip) < 0.30f * g.r
+                        swipeY = 0f
                         if (grabbing) dragProgress = Arm.progressFor(angleOf(start, pivot))
                     },
-                    onDrag = { change, _ ->
+                    onDrag = { change, delta ->
+                        if (!grabbing) swipeY += delta.y
                         if (grabbing) {
                             val g = geometry(size.width.toFloat())
                             val pivot = Offset(g.cx + Arm.PX * g.r, g.cy + Arm.PY * g.r)
@@ -236,6 +241,8 @@ fun Turntable(
                     onDragEnd = {
                         val p = dragProgress
                         if (grabbing && p != null && durationState.value > 0) onSeek((p * durationState.value).toLong())
+                        // Vrai glissement vers le bas sur le disque (pas sur le bras) : on réduit l'écran.
+                        if (!grabbing && swipeY > 96.dp.toPx()) onSwipeDown?.invoke()
                         grabbing = false
                         dragProgress = null
                     },

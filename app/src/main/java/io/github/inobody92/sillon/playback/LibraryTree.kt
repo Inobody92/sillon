@@ -68,6 +68,8 @@ class LibraryTree(private val context: Context) {
         mediaId == ALBUMS -> MediaItems.folder(ALBUMS, "Albums")
         mediaId == ARTISTS -> MediaItems.folder(ARTISTS, "Artistes")
         mediaId == PLAYLISTS -> MediaItems.folder(PLAYLISTS, "Playlists")
+        mediaId == SHUFFLE_ALL_PLAYLISTS -> shuffleAllItem()
+        mediaId.startsWith(SHUFFLE_PLAYLIST) -> shufflePlaylistItem(mediaId.removePrefix(SHUFFLE_PLAYLIST))
         mediaId.startsWith("album:") -> decodeAlbum(mediaId)?.let { albumItem(it) }
         else -> client()?.songsByIds(listOf(mediaId))?.firstOrNull()?.let { songItem(it, null) }
     }
@@ -87,8 +89,12 @@ class LibraryTree(private val context: Context) {
             parentId == ARTISTS -> c.artists(page * size, size).map {
                 MediaItems.folder("artist:${Uri.encode(it.name)}", it.name, type = MediaMetadata.MEDIA_TYPE_ARTIST)
             }
-            parentId == PLAYLISTS -> c.playlists().drop(page * size).take(size).map {
-                MediaItems.folder("playlist:${Uri.encode(it.id)}", it.name, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+            parentId == PLAYLISTS -> {
+                val lists = c.playlists().drop(page * size).take(size).map {
+                    MediaItems.folder("playlist:${Uri.encode(it.id)}", it.name, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                }
+                // Première page : un bouton qui lance toutes les playlists dans le désordre.
+                if (page == 0) listOf(shuffleAllItem()) + lists else lists
             }
             parentId.startsWith("artist:") ->
                 c.albums(page * size, size, artist = Uri.decode(parentId.removePrefix("artist:"))).map { albumItem(it) }
@@ -97,10 +103,17 @@ class LibraryTree(private val context: Context) {
                 c.songs(album).also { songs -> songs.forEach { parents[it.id] = parentId } }
                     .map { songItem(it, album, parentId) }
             }
-            parentId.startsWith("playlist:") ->
-                c.playlistSongs(Uri.decode(parentId.removePrefix("playlist:")))
+            parentId.startsWith("playlist:") -> {
+                val songs = c.playlistSongs(Uri.decode(parentId.removePrefix("playlist:")))
                     .also { songs -> songs.forEach { parents[it.id] = parentId } }
                     .map { songItem(it, null, parentId) }
+                // Un bouton « Lecture aléatoire » en tête de la playlist (voiture : un seul geste).
+                if (page == 0 && songs.isNotEmpty()) {
+                    listOf(shufflePlaylistItem(parentId.removePrefix("playlist:"))) + songs
+                } else {
+                    songs
+                }
+            }
             else -> emptyList()
         }
     }
@@ -117,6 +130,14 @@ class LibraryTree(private val context: Context) {
             }
             mediaId.startsWith("playlist:") ->
                 Hidden.visible(c.playlistSongs(Uri.decode(mediaId.removePrefix("playlist:")))).map { songItem(it, null, mediaId) }
+            mediaId == SHUFFLE_ALL_PLAYLISTS ->
+                c.playlists().flatMap { p ->
+                    Hidden.visible(c.playlistSongs(p.id)).map { songItem(it, null, "playlist:${Uri.encode(p.id)}") }
+                }.distinctBy { it.mediaId }.shuffled()
+            mediaId.startsWith(SHUFFLE_PLAYLIST) -> {
+                val id = mediaId.removePrefix(SHUFFLE_PLAYLIST)
+                Hidden.visible(c.playlistSongs(Uri.decode(id))).map { songItem(it, null, "playlist:$id") }.shuffled()
+            }
             mediaId.startsWith("artist:") ->
                 Hidden.visible(c.songsByArtist(Uri.decode(mediaId.removePrefix("artist:")))).map { songItem(it, null, mediaId) }
             else -> null
@@ -222,6 +243,12 @@ class LibraryTree(private val context: Context) {
         )
     }
 
+    private fun shuffleAllItem(): MediaItem =
+        MediaItems.folder(SHUFFLE_ALL_PLAYLISTS, "Tout en aléatoire", "Toutes les playlists, dans le désordre", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+
+    private fun shufflePlaylistItem(encodedId: String): MediaItem =
+        MediaItems.folder("$SHUFFLE_PLAYLIST$encodedId", "Lecture aléatoire", "Cette playlist, dans le désordre", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+
     private fun mixItem(): MediaItem =
         MediaItems.folder(MIX, "Mix du jour", "Une sélection pour aujourd'hui", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
 
@@ -251,6 +278,8 @@ class LibraryTree(private val context: Context) {
         const val ALBUMS = "albums"
         const val ARTISTS = "artists"
         const val PLAYLISTS = "playlists"
+        const val SHUFFLE_ALL_PLAYLISTS = "shuffle:playlists"
+        const val SHUFFLE_PLAYLIST = "shuffle:playlist:"
 
         const val RADIO_START = 15
         const val RADIO_REFILL = 12

@@ -77,6 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.common.Player
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -279,6 +281,7 @@ fun NowPlayingScreen(
                 onTogglePlay = player::togglePlay,
                 onCoverClick = openAlbum,
                 modifier = modifier,
+                onSwipeDown = onClose,
             )
         } else {
             CoverImage(
@@ -426,7 +429,17 @@ fun NowPlayingScreen(
         }
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    // Glisser vers le bas n'importe où (le vinyle gère le sien) réduit l'écran, comme la flèche en haut.
+    Surface(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            var total = 0f
+            detectVerticalDragGestures(
+                onDragStart = { total = 0f },
+                onVerticalDrag = { _, dy -> total += dy },
+                onDragEnd = { if (total > 96.dp.toPx()) onClose() },
+            )
+        },
+    ) {
         if (landscape) {
             // Côte à côte : le visuel carré à gauche (la plus grande taille qui tient dans sa moitié), les commandes à droite.
             Row(

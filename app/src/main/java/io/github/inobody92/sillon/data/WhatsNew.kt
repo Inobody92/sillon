@@ -26,6 +26,14 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.3",
+            listOf(
+                WhatsNewItem("Réduire le lecteur d'un glissement", "Sur la platine, glisse vers le bas pour refermer l'écran de lecture. Le bras garde la main pour avancer dans le titre.", WhatsNewIcon.VINYL),
+                WhatsNewItem("Widget : la musique continue", "Quand rien ne suit le titre en cours, le bouton lecture du widget enchaîne sur le mix du jour au lieu de s'arrêter.", WhatsNewIcon.DISCOVER),
+                WhatsNewItem("Aléatoire hors ligne et en voiture", "Un bouton Aléatoire sur chaque collection téléchargée, et dans Android Auto « Tout en aléatoire » ainsi qu'une lecture aléatoire en tête de chaque playlist.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.13.2",
             listOf(
                 WhatsNewItem("Vitesse du vinyle", "Dans les réglages, choisis la vitesse de rotation de la platine : 33, 45 ou 78 tours.", WhatsNewIcon.VINYL),

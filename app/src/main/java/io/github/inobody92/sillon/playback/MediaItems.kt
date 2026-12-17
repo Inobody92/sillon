@@ -16,6 +16,8 @@ object MediaItems {
 
     // Minuteur de sommeil (commande de session et état publié dans les extras de la session)
     const val EXTRA_SLEEP_MODE = "sillon.sleep.mode"
+    /** Commande de session : lire, et si rien ne suit le titre en cours, enchaîner sur le mix du jour (widget). */
+    const val PLAY_OR_CONTINUE = "sillon.PLAY_OR_CONTINUE"
     const val EXTRA_SLEEP_END = "sillon.sleep.end"
     const val EXTRA_SLEEP_MINUTES = "sillon.sleep.minutes"
     const val SLEEP_TIME = "time"

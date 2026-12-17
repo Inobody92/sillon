@@ -540,6 +540,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(LIKE_COMMAND)
                 .add(SLEEP_COMMAND)
+                .add(PLAY_OR_CONTINUE_COMMAND)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -564,6 +565,10 @@ class PlaybackService : MediaLibraryService() {
             }
             if (customCommand.customAction == SLEEP_COMMAND.customAction) {
                 startSleep(session.player, args.getString(EXTRA_SLEEP_MODE).orEmpty(), args.getInt(EXTRA_SLEEP_MINUTES, 0))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == PLAY_OR_CONTINUE_COMMAND.customAction) {
+                scope.launch { playOrContinue(session.player) }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
@@ -671,6 +676,38 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /**
+     * Lecture demandée depuis le widget : si la file est vide ou si plus rien ne suit le titre en cours (un titre
+     * lancé seul), on enchaîne sur le mix du jour plutôt que de s'arrêter après cette musique.
+     */
+    private suspend fun playOrContinue(player: Player) {
+        val nothingNext = player.mediaItemCount == 0 ||
+            (!player.hasNextMediaItem() && player.repeatMode == Player.REPEAT_MODE_OFF)
+        if (nothingNext) {
+            val mix = try {
+                tree.expand(LibraryTree.MIX).orEmpty()
+            } catch (_: Exception) {
+                emptyList() // NAS injoignable : on lit simplement ce qu'il y a
+            }
+            if (player.mediaItemCount == 0) {
+                if (mix.isNotEmpty()) player.setMediaItems(mix, 0, 0L)
+            } else {
+                val currentId = player.currentMediaItem?.mediaId
+                val more = mix.filter { it.mediaId != currentId }
+                if (more.isNotEmpty()) {
+                    val ended = player.playbackState == Player.STATE_ENDED
+                    val firstNew = player.mediaItemCount
+                    player.addMediaItems(more)
+                    if (ended) player.seekTo(firstNew, 0L) // le titre était fini : on repart sur le premier du mix
+                }
+            }
+        }
+        if (player.mediaItemCount > 0) {
+            player.prepare()
+            player.play()
+        }
+    }
+
     /** Remplace les éléments « sans adresse » (identifiants de conteneurs, requêtes vocales) par de vrais titres. */
     private suspend fun resolve(items: List<MediaItem>): List<MediaItem> {
         val out = mutableListOf<MediaItem>()
@@ -706,5 +743,6 @@ class PlaybackService : MediaLibraryService() {
         const val SLEEP_FADE_MS = 8_000L
         val LIKE_COMMAND = SessionCommand("sillon.TOGGLE_LIKE", Bundle.EMPTY)
         val SLEEP_COMMAND = SessionCommand("sillon.SLEEP", Bundle.EMPTY)
+        val PLAY_OR_CONTINUE_COMMAND = SessionCommand(MediaItems.PLAY_OR_CONTINUE, Bundle.EMPTY)
     }
 }

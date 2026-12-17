@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -157,6 +158,10 @@ fun DownloadsScreen(
                         val songs = state.downloadedSongs(c)
                         if (songs.isEmpty()) onMessage("Rien de téléchargé pour l'instant") else onPlay(songs, 0)
                     },
+                    onShuffle = {
+                        val songs = state.downloadedSongs(c)
+                        if (songs.isEmpty()) onMessage("Rien de téléchargé pour l'instant") else onPlay(songs.shuffled(), 0)
+                    },
                     onSync = if (client != null && (c.type == "playlist" || c.type == "artist")) {
                         {
                             scope.launch {
@@ -209,6 +214,7 @@ private fun CollectionRow(
     c: OfflineCollection,
     downloaded: Int,
     onPlay: () -> Unit,
+    onShuffle: () -> Unit,
     onSync: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
@@ -227,6 +233,7 @@ private fun CollectionRow(
                     )
                 }
                 IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, contentDescription = "Lire") }
+                IconButton(onClick = onShuffle) { Icon(Icons.Filled.Shuffle, contentDescription = "Lire dans le désordre") }
                 if (onSync != null) {
                     IconButton(onClick = onSync) { Icon(Icons.Filled.Sync, contentDescription = "Mettre à jour") }
                 }
