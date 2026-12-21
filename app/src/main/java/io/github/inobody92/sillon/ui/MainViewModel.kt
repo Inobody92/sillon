@@ -90,6 +90,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = AuthState.LoggedOut(otpRequired = true)
             } catch (e: Exception) {
                 val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "revalidation de la session au lancement échouée (injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
                 if (unreachable) {
                     // Pas de réseau : l'écran hors-ligne s'il y a des titres sur le téléphone, sinon on reste là.
                     if (OfflineStore.state.value.songs.isNotEmpty()) _state.value = AuthState.Offline
@@ -199,14 +200,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             kotlinx.coroutines.delay(WATCH_EVERY_MS)
             when (val s = _state.value) {
                 is AuthState.LoggedIn -> {
-                    val down = dog.onlineProbe(s.client.reachable())
+                    val ok = s.client.reachable()
+                    if (!ok) io.github.inobody92.sillon.data.AppLog.w("nas", "sonde : le NAS ne répond pas (en ligne)")
+                    val down = dog.onlineProbe(ok)
                     // L'état a pu changer pendant la sonde (déconnexion, autre bascule).
-                    if (down && _state.value === s && OfflineStore.state.value.songs.isNotEmpty()) _state.value = AuthState.Offline
+                    if (down && _state.value === s && OfflineStore.state.value.songs.isNotEmpty()) {
+                        io.github.inobody92.sillon.data.AppLog.w("nas", "bascule en mode hors ligne (2 sondes ratées)")
+                        _state.value = AuthState.Offline
+                    }
                 }
                 AuthState.Offline -> {
                     val creds = store.load() ?: continue
-                    val up = dog.offlineProbe(SynoClient(creds).reachable())
-                    if (up && _state.value == AuthState.Offline) retryConnection()
+                    val ok = SynoClient(creds).reachable()
+                    val up = dog.offlineProbe(ok)
+                    if (up && _state.value == AuthState.Offline) {
+                        io.github.inobody92.sillon.data.AppLog.i("nas", "le NAS répond de nouveau : reconnexion")
+                        retryConnection()
+                    }
                 }
                 else -> dog.reset()
             }
@@ -239,12 +249,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val client = establish(initial, otp)
                 SessionHolder.client = client
+                io.github.inobody92.sillon.data.AppLog.i("nas", "session ouverte (silencieuse=$silent)")
                 _state.value = AuthState.LoggedIn(client)
             } catch (_: OtpRequiredException) {
                 _state.value = AuthState.LoggedOut(otpRequired = true)
             } catch (e: Exception) {
                 // Reconnexion automatique impossible faute de réseau : si des titres sont sur le téléphone, on les propose.
                 val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "ouverture de session échouée (silencieuse=$silent, injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
                 _state.value = if (silent && unreachable && OfflineStore.state.value.songs.isNotEmpty()) {
                     AuthState.Offline
                 } else {

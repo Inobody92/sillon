@@ -269,7 +269,9 @@ class DiscoveryEngine(private val source: DiscoverySource, private val today: ()
             val related = runCatching { source.related(parent.artist.id, DiscoveryTuning.RELATED_PER_ARTIST) }.getOrDefault(emptyList())
             for (r in related) {
                 if (blocked(r) || r.id in candidates) continue
-                candidates[r.id] = Candidate(r, parent.score * 0.5, mutableListOf(parent.artist.name), 2)
+                // La raison affichée est l'un de TES artistes de départ, pas l'intermédiaire : lui-même n'est qu'une suggestion,
+                // que tu peux refuser, et la pépite n'aurait alors plus aucun sens.
+                candidates[r.id] = Candidate(r, parent.score * 0.5, parent.reasons.toMutableList(), 2)
             }
         }
 
@@ -296,10 +298,20 @@ class DiscoveryEngine(private val source: DiscoverySource, private val today: ()
         }
         val underground = candidates.values.filter(::isUnderground).sortedByDescending { it.score }
         val mainstream = candidates.values.filterNot(::isUnderground).sortedByDescending { it.score }
-        val undergroundPicks = underground.take(undergroundSlots)
         // Les « classiques » prennent la place restante ; les pépites ont leurs places réservées.
-        val roomForMainstream = count - chosen.size - undergroundPicks.size
-        mainstream.take(roomForMainstream.coerceAtLeast(0)).forEach { add(toSuggestion(it, SuggestionKind.RELATED)) }
+        val roomForMainstream = (count - chosen.size - min(undergroundSlots, underground.size)).coerceAtLeast(0)
+        val mainstreamPicks = mainstream.take(roomForMainstream)
+        mainstreamPicks.forEach { add(toSuggestion(it, SuggestionKind.RELATED)) }
+        // Les pépites viennent d'artistes de départ différents, et autant que possible d'autres que ceux des suggestions ci-dessus.
+        val usedRoots = mainstreamPicks.flatMapTo(HashSet()) { it.reasons }
+        val undergroundPicks = ArrayList<Candidate>()
+        for (c in underground) {
+            if (undergroundPicks.size < undergroundSlots && c.reasons.none { it in usedRoots }) {
+                undergroundPicks.add(c)
+                usedRoots.addAll(c.reasons)
+            }
+        }
+        for (c in underground) if (undergroundPicks.size < undergroundSlots && c !in undergroundPicks) undergroundPicks.add(c)
         undergroundPicks.forEach { add(toSuggestion(it, SuggestionKind.UNDERGROUND)) }
         // Il manque des suggestions : on complète avec ce qui reste, sans jamais dépasser [count].
         mainstream.forEach { add(toSuggestion(it, SuggestionKind.RELATED)) }

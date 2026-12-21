@@ -136,7 +136,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         // Deux essais : si la session a expiré, le NAS répond du JSON au lieu de l'audio.
         for (attempt in 1..2) {
             val url = client.streamUrl(song.id, song.ext, AudioQuality.ORIGINAL) ?: return@withContext false
-            client.http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            client.http.newCall(Request.Builder().url(url).header(PlaybackPriority.BG_HEADER, "1").build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     // Ce titre précisément est refusé (inconnu, supprimé) : on l'abandonne au lieu de relancer toute la file.
                     if (resp.code in 400..499 && resp.code != 401 && resp.code != 403 && resp.code != 408 && resp.code != 429) {
@@ -154,6 +154,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 ensureActive()
+                                PlaybackPriority.awaitClear() // une lecture se charge : on suspend la lecture du flux, la lecture a la priorité
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 out.write(buffer, 0, n)

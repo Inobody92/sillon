@@ -149,9 +149,16 @@ class SynoClient(val creds: Credentials) {
     }
 
     suspend fun connect(otp: String? = null) = withContext(Dispatchers.IO) {
-        discover()
-        login(otp)
-        loadCapabilities()
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        try {
+            discover()
+            login(otp)
+            loadCapabilities()
+            AppLog.i("nas", "connexion réussie en ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+        } catch (e: Exception) {
+            AppLog.w("nas", "connexion échouée après ${android.os.SystemClock.elapsedRealtime() - t0} ms : ${e::class.simpleName}: ${e.message}")
+            throw e
+        }
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
@@ -663,7 +670,7 @@ class SynoClient(val creds: Credentials) {
      * repérer un réseau trop faible pour qu'on attende le NAS. Toute réponse HTTP compte (même une erreur), et un souci de
      * certificat aussi : ce n'est pas une panne de réseau.
      */
-    suspend fun reachable(timeoutMs: Long = 5_000): Boolean = withContext(Dispatchers.IO) {
+    suspend fun reachable(timeoutMs: Long = 12_000): Boolean = withContext(Dispatchers.IO) {
         val url = webapiUrl("query.cgi").newBuilder()
             .addQueryParameter("api", "SYNO.API.Info")
             .addQueryParameter("method", "query")
@@ -778,6 +785,8 @@ class SynoClient(val creds: Credentials) {
             val builder = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
+                .eventListenerFactory(AppLog.http)
+                .addInterceptor(PlaybackPriority.interceptor)
             if (creds.insecure) {
                 // NAS à certificat auto-signé : on n'accepte QUE le certificat dont l'empreinte a été confirmée.
                 // Sans empreinte (réglage hérité d'une ancienne version), la validation normale s'applique et échoue.

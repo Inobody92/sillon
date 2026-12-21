@@ -4,7 +4,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
+import io.github.inobody92.sillon.data.AppLog
 import io.github.inobody92.sillon.data.OfflineStore
+import io.github.inobody92.sillon.data.PlaybackPriority
 import io.github.inobody92.sillon.data.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ object HeadWarmer {
 
     @Volatile private var factory: CacheDataSource.Factory? = null
     @Volatile private var pending: List<Song> = emptyList()
+    private var job: kotlinx.coroutines.Job? = null
+
+    /** Une lecture démarre : elle a besoin de toute la bande passante. */
+    fun cancel() { job?.cancel(); job = null }
 
     /** Appelé par le service de lecture quand son cache est prêt (et à sa fermeture, avec null). */
     fun attach(f: CacheDataSource.Factory?) {
@@ -37,15 +43,17 @@ object HeadWarmer {
         val f = factory
         if (f == null) { pending = songs; return }
         pending = emptyList()
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             delay(START_DELAY_MS) // laisse d'abord s'afficher les pochettes
             for (song in songs) {
                 if (OfflineStore.file(song.id) != null) continue
                 val uri = MediaItems.song(song, null, null).localConfiguration?.uri ?: continue
                 try {
-                    CacheWriter(f.createDataSource(), DataSpec.Builder().setUri(uri).setLength(HEAD_BYTES).build(), ByteArray(64 * 1024), null).cache()
-                } catch (_: Exception) {
+                    CacheWriter(f.createDataSource(), DataSpec.Builder().setUri(uri).setLength(HEAD_BYTES).setHttpRequestHeaders(mapOf(PlaybackPriority.BG_HEADER to "1")).build(), ByteArray(64 * 1024), null).cache()
+                } catch (e: Exception) {
                     // Hors réseau ou titre indisponible : la lecture normale s'en chargera.
+                    AppLog.w("préchargement", "début du titre ${song.id} : ${e::class.simpleName}: ${e.message}")
                 }
             }
         }

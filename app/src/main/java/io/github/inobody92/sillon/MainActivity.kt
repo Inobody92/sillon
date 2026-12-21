@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppSettings.init(applicationContext)
+        io.github.inobody92.sillon.data.AppLog.init(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)   // pas après une simple rotation
         AppSettings.init(applicationContext)
         OfflineStore.init(applicationContext)

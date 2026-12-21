@@ -126,8 +126,25 @@ class DiscoveryTest {
         assertEquals(DiscoveryTuning.UNDERGROUND_SLOTS, pepites.size)
         assertEquals(setOf("Petit Groupe", "Tout Petit"), pepites.map { it.title }.toSet())
         assertTrue(pepites.first { it.title == "Tout Petit" }.reason.startsWith("Pépite · dans l'univers de"))
+        // À deux pas, la raison cite TON artiste (Queen), jamais l'intermédiaire « Populaire 1 » qui n'est qu'une suggestion.
+        assertTrue(pepites.first { it.title == "Tout Petit" }.reason.contains("Queen"))
+        assertFalse(pepites.first { it.title == "Tout Petit" }.reason.contains("Populaire"))
         assertFalse(out.any { it.title == "Quasi Inconnu" })
         assertEquals(DiscoveryTuning.DAILY_COUNT, out.size)
+    }
+
+    @Test fun `les deux pepites viennent de favoris differents quand c'est possible`() = runBlocking {
+        val petitQueen1 = a("u1", "Petit Queen 1", 9_000)
+        val petitQueen2 = a("u2", "Petit Queen 2", 8_000)
+        val petitMuse = a("u3", "Petit Muse", 2_000)
+        val src = FakeSource(
+            artists = mapOf("queen" to queen, "muse" to muse),
+            related = mapOf("1" to listOf(petitQueen1, petitQueen2), "2" to listOf(petitMuse)),
+        )
+        // Les deux places réservées vont à un favori chacune ; le troisième candidat ne vient qu'en complément (il manque des suggestions).
+        val pepites = engine(src).compute(seeds(), filters).filter { it.kind == SuggestionKind.UNDERGROUND }.take(DiscoveryTuning.UNDERGROUND_SLOTS)
+        assertEquals(2, pepites.size)
+        assertTrue(pepites.any { it.reason.contains("Queen") } && pepites.any { it.reason.contains("Muse") })
     }
 
     @Test fun `jamais plus que le nombre voulu, sans doublon, sorties d'abord puis pepites en dernier`() = runBlocking {

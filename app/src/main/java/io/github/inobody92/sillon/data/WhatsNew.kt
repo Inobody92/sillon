@@ -26,6 +26,14 @@ object WhatsNew {
     /** La plus récente en premier. */
     val entries: List<WhatsNewEntry> = listOf(
         WhatsNewEntry(
+            "1.13.5",
+            listOf(
+                WhatsNewItem("La lecture passe en premier", "Quand tu lances un titre, tout le reste attend : pochettes, listes, préchargements et téléchargements hors ligne cèdent la bande passante jusqu'à ce que la musique démarre.", WhatsNewIcon.DOWNLOAD),
+                WhatsNewItem("Pépites : des raisons qui tiennent", "Une pépite cite maintenant un de tes artistes, plus un artiste qu'on te propose et que tu peux refuser. Les deux pépites viennent de favoris différents.", WhatsNewIcon.DISCOVER),
+                WhatsNewItem("NAS lent : moins de hors-ligne à tort", "L'application attend le NAS plus longtemps avant de passer en mode hors ligne, et garde un journal de ses échecs réseau pour mieux comprendre les lenteurs.", WhatsNewIcon.OFFLINE),
+            ),
+        ),
+        WhatsNewEntry(
             "1.13.4",
             listOf(
                 WhatsNewItem("Mix du jour : lecture immédiate", "Le début des deux premiers titres du mix est préparé dès son affichage : « Écouter » démarre en une fraction de seconde, même en 5G.", WhatsNewIcon.DISCOVER),

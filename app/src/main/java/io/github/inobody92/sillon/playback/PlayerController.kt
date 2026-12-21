@@ -130,6 +130,8 @@ class PlayerController(context: Context) {
         val kept = songs.filterIndexed { i, s -> (keepStart && i == start) || !Hidden.isHiddenSong(s) }
         if (kept.isEmpty()) return
         val keptStart = if (keepStart) (0 until start).count { !Hidden.isHiddenSong(songs[it]) } else 0
+        // Dès le toucher : la lecture a la priorité sur tout le reste, avant même que le lecteur ne signale son chargement.
+        io.github.inobody92.sillon.data.PlaybackPriority.begin("lancement demandé")
         val items = itemsFor(client, kept, album)
         withController {
             it.setMediaItems(items, keptStart.coerceIn(items.indices), 0L)
