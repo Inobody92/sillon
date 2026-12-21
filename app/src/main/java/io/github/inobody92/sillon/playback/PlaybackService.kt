@@ -488,7 +488,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun buildItems(saved: SavedQueue, client: io.github.inobody92.sillon.data.SynoClient?): List<MediaItem> =
+    private fun buildItems(saved: SavedQueue, client: io.github.inobody92.sillon.data.MusicSource?): List<MediaItem> =
         saved.items.map { MediaItems.song(it.song, null, MediaItems.artwork(client, it.song), it.parent, it.radio) }
 
     /** Titre masqué (lui-même ou par une règle sur son artiste ou son album). */

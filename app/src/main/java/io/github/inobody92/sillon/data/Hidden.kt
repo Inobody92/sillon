@@ -60,19 +60,19 @@ object Hidden {
     }
 
     /** Masque ou démasque. Instantané à l'écran ; le NAS suit, et on revient en arrière s'il refuse. */
-    fun toggle(client: SynoClient, songId: String) {
+    fun toggle(client: MusicSource, songId: String) {
         scope.launch { mutex.withLock { doToggle(client, songId) } }
     }
 
-    fun hide(client: SynoClient, songId: String) {
+    fun hide(client: MusicSource, songId: String) {
         if (!isHidden(songId)) toggle(client, songId)
     }
 
-    fun unhide(client: SynoClient, songId: String) {
+    fun unhide(client: MusicSource, songId: String) {
         if (isHidden(songId)) toggle(client, songId)
     }
 
-    private suspend fun doToggle(client: SynoClient, songId: String) {
+    private suspend fun doToggle(client: MusicSource, songId: String) {
         val before = _state.value
         val hiding = songId !in before.ids
         _state.value = before.copy(ids = if (hiding) before.ids + songId else before.ids - songId)
@@ -87,7 +87,7 @@ object Hidden {
         }
     }
 
-    private suspend fun add(client: SynoClient, songId: String) {
+    private suspend fun add(client: MusicSource, songId: String) {
         val known = _state.value.playlistId ?: findPlaylist(client)?.id
         if (known == null) {
             val id = client.createPlaylist(NAME, listOf(songId))
@@ -101,14 +101,14 @@ object Hidden {
         save()
     }
 
-    private suspend fun remove(client: SynoClient, songId: String) {
+    private suspend fun remove(client: MusicSource, songId: String) {
         val id = _state.value.playlistId ?: findPlaylist(client)?.id ?: return
         client.playlistSongs(id).map { it.id }.withIndex().filter { it.value == songId }.map { it.index }
             .sortedDescending().forEach { client.removeFromPlaylist(id, it) }
     }
 
     /** Aligne l'état local sur le NAS (à chaque connexion). */
-    suspend fun sync(client: SynoClient) = mutex.withLock {
+    suspend fun sync(client: MusicSource) = mutex.withLock {
         try {
             val known = _state.value.playlistId
             val playlist = known?.let { id -> client.playlists().firstOrNull { it.id == id } } ?: findPlaylist(client)
@@ -124,7 +124,7 @@ object Hidden {
         }
     }
 
-    private suspend fun findPlaylist(client: SynoClient): Playlist? =
+    private suspend fun findPlaylist(client: MusicSource): Playlist? =
         client.playlists().firstOrNull { it.name == NAME && !it.isShared }
 
     private fun save() {

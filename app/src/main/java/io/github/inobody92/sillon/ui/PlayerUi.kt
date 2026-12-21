@@ -90,7 +90,7 @@ import io.github.inobody92.sillon.data.AppSettings
 import io.github.inobody92.sillon.data.PlayerVisual
 import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.Hidden
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -215,7 +215,7 @@ fun NowPlayingScreen(
     ui: PlayerUi,
     player: PlayerController,
     imageLoader: ImageLoader,
-    client: SynoClient?,
+    client: MusicSource?,
     sleep: SleepState,
     onSetSleep: (mode: String, minutes: Int) -> Unit,
     onClose: () -> Unit,
@@ -499,7 +499,7 @@ fun NowPlayingScreen(
 
 /** Cinq étoiles pour noter le titre en cours ; toucher l'étoile déjà active retire la note. */
 @Composable
-private fun RatingRow(client: SynoClient, mediaId: String) {
+private fun RatingRow(client: MusicSource, mediaId: String) {
     var rating by remember(mediaId) { mutableIntStateOf(0) }
     var known by remember(mediaId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

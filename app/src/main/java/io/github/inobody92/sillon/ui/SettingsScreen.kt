@@ -47,7 +47,7 @@ import io.github.inobody92.sillon.playback.AudioCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.PlayerVisual
 import io.github.inobody92.sillon.data.TurntableSpeed
 import io.github.inobody92.sillon.data.UpdateChecker
@@ -56,7 +56,7 @@ import io.github.inobody92.sillon.data.ThemeMode
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    client: SynoClient,
+    client: MusicSource,
     onClose: () -> Unit,
     onOpenDownloads: () -> Unit,
     /** Null : pas de serveur de téléchargement configuré, donc pas d'import de compte Deezer. */
@@ -283,7 +283,7 @@ fun SettingsScreen(
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Section("Compte")
                 Text(
-                    "${client.creds.account} · ${client.creds.url.removePrefix("https://")}",
+                    client.displayName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),

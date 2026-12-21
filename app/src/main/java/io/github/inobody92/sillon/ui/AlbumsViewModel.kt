@@ -3,7 +3,7 @@ package io.github.inobody92.sillon.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.inobody92.sillon.data.Album
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.isTempDownloadAlbum
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +21,7 @@ data class AlbumsState(
 )
 
 class AlbumsViewModel(
-    private val client: SynoClient,
+    private val client: MusicSource,
     private val artist: String? = null,
     private val genre: String? = null,
 ) : ViewModel() {

@@ -28,7 +28,7 @@ object Downloads {
 
     private const val WORK_NAME = "sillon-downloads"
 
-    suspend fun pinAlbum(context: Context, client: SynoClient, album: Album) {
+    suspend fun pinAlbum(context: Context, client: MusicSource, album: Album) {
         val songs = client.songs(album)
         OfflineStore.init(context)
         OfflineStore.pin(
@@ -38,7 +38,7 @@ object Downloads {
         schedule(context)
     }
 
-    suspend fun pinPlaylist(context: Context, client: SynoClient, playlist: Playlist) {
+    suspend fun pinPlaylist(context: Context, client: MusicSource, playlist: Playlist) {
         val songs = client.playlistSongs(playlist.id)
         OfflineStore.init(context)
         OfflineStore.pin(
@@ -49,7 +49,7 @@ object Downloads {
     }
 
     /** Épingle tous les titres d'un artiste. Renvoie leur nombre ; lève une erreur s'il n'y en a aucun. */
-    suspend fun pinArtist(context: Context, client: SynoClient, artist: String): Int {
+    suspend fun pinArtist(context: Context, client: MusicSource, artist: String): Int {
         val songs = client.songsByArtist(artist)
         if (songs.isEmpty()) throw IOException("Aucun titre pour $artist")
         OfflineStore.init(context)
@@ -130,7 +130,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return Result.success()
     }
 
-    private suspend fun fetch(client: SynoClient, song: Song): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun fetch(client: MusicSource, song: Song): Boolean = withContext(Dispatchers.IO) {
         val part = OfflineStore.partFile(song)
         var saved = false
         // Deux essais : si la session a expiré, le NAS répond du JSON au lieu de l'audio.
@@ -181,7 +181,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     /** La pochette est facultative : son échec ne doit pas compter comme un échec du titre. */
-    private fun fetchCover(client: SynoClient, song: Song) {
+    private fun fetchCover(client: MusicSource, song: Song) {
         val file = OfflineStore.coverFile(song)
         if (file.exists() && file.length() > 0) return
         try {

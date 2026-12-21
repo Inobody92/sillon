@@ -42,7 +42,7 @@ import io.github.inobody92.sillon.data.normalizeKey
 import io.github.inobody92.sillon.data.HiddenRules
 import io.github.inobody92.sillon.data.matchesRule
 import io.github.inobody92.sillon.data.LibraryIndex
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 
 /** Vrai si le titre est masqué (se met à jour tout seul). */
 @Composable
@@ -61,7 +61,7 @@ fun rememberIsSongHidden(song: io.github.inobody92.sillon.data.Song): Boolean {
 
 /** Entrée de menu « Masquer ce titre » / « Ne plus masquer » (absente hors connexion : le NAS ne peut pas être mis à jour). */
 @Composable
-fun HideMenuItem(songId: String, client: SynoClient?, onDone: () -> Unit) {
+fun HideMenuItem(songId: String, client: MusicSource?, onDone: () -> Unit) {
     if (client == null) return
     val hidden = rememberIsHidden(songId)
     DropdownMenuItem(
@@ -129,7 +129,7 @@ fun HideRulesMenu(
 /** Les titres masqués de ce compte, avec de quoi les démasquer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HiddenScreen(client: SynoClient, onClose: () -> Unit) {
+fun HiddenScreen(client: MusicSource, onClose: () -> Unit) {
     val state by Hidden.state.collectAsStateWithLifecycle()
     val rules by HiddenRules.state.collectAsStateWithLifecycle()
     val activeRules = remember(rules) { rules.values.filter { it.on }.sortedWith(compareBy({ it.kind }, { it.name.lowercase() })) }

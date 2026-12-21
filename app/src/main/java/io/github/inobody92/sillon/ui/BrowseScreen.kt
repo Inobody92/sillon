@@ -40,7 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.inobody92.sillon.data.Artist
 import io.github.inobody92.sillon.data.Genre
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +55,7 @@ data class BrowseState(
     val error: String? = null,
 )
 
-class BrowseViewModel(private val client: SynoClient) : ViewModel() {
+class BrowseViewModel(private val client: MusicSource) : ViewModel() {
 
     private val _state = MutableStateFlow(BrowseState())
     val state: StateFlow<BrowseState> = _state.asStateFlow()

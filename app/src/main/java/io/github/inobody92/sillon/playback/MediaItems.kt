@@ -67,7 +67,7 @@ object MediaItems {
      * Pochette d'un titre : celle téléchargée si elle existe (marche hors connexion), sinon celle du NAS,
      * sinon rien. Les adresses du NAS contiennent le sid courant.
      */
-    fun artwork(client: io.github.inobody92.sillon.data.SynoClient?, song: Song): Uri? =
+    fun artwork(client: io.github.inobody92.sillon.data.MusicSource?, song: Song): Uri? =
         io.github.inobody92.sillon.data.OfflineStore.coverUri(song)
             ?: client?.songCoverUrl(song.id, withSid = true)?.let(Uri::parse)
 

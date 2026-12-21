@@ -82,7 +82,7 @@ import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
 import kotlinx.coroutines.launch
 import io.github.inobody92.sillon.data.Album
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.playback.PlayerController
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -104,7 +104,7 @@ private val PlaylistSaver = Saver<Playlist?, List<String>>(
 )
 
 @Composable
-fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout: () -> Unit) {
+fun LoggedInHost(client: MusicSource, playerViewModel: PlayerViewModel, onLogout: () -> Unit) {
     val context = LocalContext.current
     val imageLoader = rememberImageLoader(client)
     val player = playerViewModel.controller
@@ -131,7 +131,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var addTarget by remember { mutableStateOf<List<String>?>(null) }
 
     val playlistsVm: PlaylistsViewModel = viewModel(
-        key = "playlists/${client.creds.url}/${client.creds.account}",
+        key = "playlists/${client.sourceKey}",
         factory = viewModelFactory { initializer { PlaylistsViewModel(client) } },
     )
     val snackbar = remember { SnackbarHostState() }
@@ -150,7 +150,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     }
 
     val browseVm: BrowseViewModel = viewModel(
-        key = "browse/${client.creds.url}/${client.creds.account}",
+        key = "browse/${client.sourceKey}",
         factory = viewModelFactory { initializer { BrowseViewModel(client) } },
     )
     val downloadHub: DownloadHubViewModel? = downloadServer?.let { config ->
@@ -161,7 +161,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     }
     LaunchedEffect(downloadHub) { downloadHub?.messages?.collect(showMessage) }
     val searchVm: SearchViewModel = viewModel(
-        key = "search/${client.creds.url}/${client.creds.account}",
+        key = "search/${client.sourceKey}",
         factory = viewModelFactory { initializer { SearchViewModel(client) } },
     )
 
@@ -481,7 +481,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                         val browse by browseVm.state.collectAsStateWithLifecycle()
                         val appContext = LocalContext.current.applicationContext as android.app.Application
                         val homeVm: HomeViewModel = viewModel(
-                            key = "home/${client.creds.url}/${client.creds.account}",
+                            key = "home/${client.sourceKey}",
                             factory = viewModelFactory { initializer { HomeViewModel(appContext, client) } },
                         )
                         HomeScreen(

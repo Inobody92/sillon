@@ -68,7 +68,7 @@ import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.offlinePlaylistSongs
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.isUnknown
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,7 +91,7 @@ data class PlaylistDetailState(
     val fromDevice: Boolean = false,
 )
 
-class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Playlist) : ViewModel() {
+class PlaylistDetailViewModel(private val client: MusicSource, val playlist: Playlist) : ViewModel() {
 
     private val _state = MutableStateFlow(PlaylistDetailState())
     val state: StateFlow<PlaylistDetailState> = _state.asStateFlow()
@@ -199,7 +199,7 @@ class PlaylistDetailViewModel(private val client: SynoClient, val playlist: Play
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
-    client: SynoClient,
+    client: MusicSource,
     playlist: Playlist,
     imageLoader: ImageLoader,
     onBack: () -> Unit,

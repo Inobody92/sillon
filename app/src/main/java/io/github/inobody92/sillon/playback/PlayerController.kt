@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 import io.github.inobody92.sillon.data.Hidden
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,7 +109,7 @@ class PlayerController(context: Context) {
     /** Titres à mettre en file : sans les masqués, sauf quand on en ajoute un seul à la main. */
     private fun queueable(songs: List<Song>): List<Song> = if (songs.size == 1) songs else Hidden.visible(songs)
 
-    private fun itemsFor(client: SynoClient?, songs: List<Song>, album: Album?): List<MediaItem> {
+    private fun itemsFor(client: MusicSource?, songs: List<Song>, album: Album?): List<MediaItem> {
         val albumArtwork = album?.let { client?.coverUrl(it, withSid = true) }?.let(Uri::parse)
         return songs.map { song ->
             // La pochette téléchargée passe en premier : elle s'affiche aussi sans réseau.
@@ -122,7 +122,7 @@ class PlayerController(context: Context) {
      * Lance la lecture de [songs] à partir de l'index [startIndex].
      * Si [album] est fourni, sa pochette sert pour tous les morceaux ; sinon, celle de chaque morceau.
      */
-    fun play(client: SynoClient?, songs: List<Song>, startIndex: Int, album: Album? = null, keepStart: Boolean = true) {
+    fun play(client: MusicSource?, songs: List<Song>, startIndex: Int, album: Album? = null, keepStart: Boolean = true) {
         if (songs.isEmpty()) return
         // Les titres masqués ne sont pas mis en file. Le titre touché à la main fait exception (demande explicite),
         // sauf pour « tout lire » / « aléatoire » ([keepStart] faux) où personne n'a choisi de titre précis.
@@ -145,7 +145,7 @@ class PlayerController(context: Context) {
      * Un titre lancé seul : on lui enchaîne des titres proches de la bibliothèque (genre, époque, goût), ou, sans le NAS,
      * parmi ce qui est sur le téléphone. N'ajoute rien si la file a changé entre-temps (un autre choix prime).
      */
-    private fun continueWithSimilar(client: SynoClient?, seed: Song) {
+    private fun continueWithSimilar(client: MusicSource?, seed: Song) {
         scope.launch {
             try {
                 TasteStore.init(appContext)
@@ -179,7 +179,7 @@ class PlayerController(context: Context) {
     }
 
     /** Insère [songs] juste après le morceau en cours (ou lance la lecture si la file est vide). */
-    fun playNext(client: SynoClient?, songs: List<Song>, album: Album? = null) {
+    fun playNext(client: MusicSource?, songs: List<Song>, album: Album? = null) {
         val items = itemsFor(client, queueable(songs), album)
         if (items.isEmpty()) return
         withController {
@@ -194,7 +194,7 @@ class PlayerController(context: Context) {
     }
 
     /** Ajoute [songs] en fin de file (ou lance la lecture si la file est vide). */
-    fun addToQueue(client: SynoClient?, songs: List<Song>, album: Album? = null) {
+    fun addToQueue(client: MusicSource?, songs: List<Song>, album: Album? = null) {
         val items = itemsFor(client, queueable(songs), album)
         if (items.isEmpty()) return
         withController {
