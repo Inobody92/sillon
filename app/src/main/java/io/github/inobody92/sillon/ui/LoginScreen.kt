@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
@@ -36,7 +38,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.inobody92.sillon.data.Backend
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     state: AuthState.LoggedOut,
@@ -44,12 +48,20 @@ fun LoginScreen(
     initialAccount: String,
     initialInsecure: Boolean,
     onLogin: (url: String, account: String, password: String, insecure: Boolean, otp: String?) -> Unit,
+    onLoginSubsonic: (url: String, account: String, password: String) -> Unit,
+    initialBackend: String,
+    initialSubsonicUrl: String,
+    initialSubsonicAccount: String,
     onConfirmCertificate: () -> Unit,
     onRejectCertificate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var mode by rememberSaveable { mutableStateOf(initialBackend) }
+    val subsonic = mode == Backend.SUBSONIC
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var account by rememberSaveable { mutableStateOf(initialAccount) }
+    var subUrl by rememberSaveable { mutableStateOf(initialSubsonicUrl) }
+    var subAccount by rememberSaveable { mutableStateOf(initialSubsonicAccount) }
     var password by rememberSaveable { mutableStateOf("") }
     var insecure by rememberSaveable { mutableStateOf(initialInsecure) }
     var otp by rememberSaveable { mutableStateOf("") }
@@ -67,25 +79,30 @@ fun LoginScreen(
     ) {
         Text("Sillon", style = MaterialTheme.typography.displayMedium)
         Text(
-            "Connecte-toi à ton NAS Synology",
+            if (subsonic) "Connecte-toi à ton serveur Navidrome" else "Connecte-toi à ton NAS Synology",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !subsonic, onClick = { mode = Backend.SYNOLOGY }, label = { Text("Synology") })
+            FilterChip(selected = subsonic, onClick = { mode = Backend.SUBSONIC }, label = { Text("Navidrome / Subsonic") })
+        }
+        Spacer(Modifier.height(16.dp))
 
         OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Adresse du NAS ou ID QuickConnect") },
-            placeholder = { Text("monnas.synology.me:5001 ou mon-id") },
+            value = if (subsonic) subUrl else url,
+            onValueChange = { if (subsonic) subUrl = it else url = it },
+            label = { Text(if (subsonic) "Adresse du serveur" else "Adresse du NAS ou ID QuickConnect") },
+            placeholder = { Text(if (subsonic) "musique.monnas.fr" else "monnas.synology.me:5001 ou mon-id") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
-            value = account,
-            onValueChange = { account = it },
+            value = if (subsonic) subAccount else account,
+            onValueChange = { if (subsonic) subAccount = it else account = it },
             label = { Text("Compte") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -109,7 +126,7 @@ fun LoginScreen(
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (state.otpRequired) {
+        if (!subsonic && state.otpRequired) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = otp,
@@ -120,22 +137,24 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Certificat auto-signé", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "À n'activer que si ton NAS n'a pas de certificat reconnu",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (!subsonic) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Certificat auto-signé", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "À n'activer que si ton NAS n'a pas de certificat reconnu",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = insecure, onCheckedChange = { insecure = it })
             }
-            Switch(checked = insecure, onCheckedChange = { insecure = it })
         }
 
         val message = when {
             state.error != null -> state.error
-            state.otpRequired -> "Ce compte demande un code de vérification."
+            !subsonic && state.otpRequired -> "Ce compte demande un code de vérification."
             else -> null
         }
         if (message != null) {
@@ -149,8 +168,10 @@ fun LoginScreen(
 
         Spacer(Modifier.height(20.dp))
         Button(
-            onClick = { onLogin(url, account, password, insecure, otp.ifBlank { null }) },
-            enabled = url.isNotBlank() && account.isNotBlank() && password.isNotEmpty(),
+            onClick = {
+                if (subsonic) onLoginSubsonic(subUrl, subAccount, password) else onLogin(url, account, password, insecure, otp.ifBlank { null })
+            },
+            enabled = (if (subsonic) subUrl else url).isNotBlank() && (if (subsonic) subAccount else account).isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Se connecter") }
     }

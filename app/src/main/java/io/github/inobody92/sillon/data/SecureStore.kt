@@ -10,6 +10,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Les serveurs de musique que Sillon sait utiliser. */
+object Backend {
+    const val SYNOLOGY = "synology"
+    const val SUBSONIC = "subsonic"
+}
+
+/** Identifiants d'un serveur Subsonic (Navidrome…) : [url] est déjà normalisée. */
+data class SubsonicCredentials(val url: String, val account: String, val password: String)
+
 /**
  * Stocke les identifiants. Le mot de passe est chiffré en AES-GCM avec une clé
  * non exportable du Keystore Android ; le reste n'est pas sensible.
@@ -90,10 +99,37 @@ class SecureStore(context: Context) {
         prefs.edit().remove(K_DS_URL).remove(K_DS_TOKEN).remove(K_DS_PIN).apply()
     }
 
-    /** Oublie le mot de passe mais garde l'adresse, le compte et le device de confiance. */
+    /** Oublie les mots de passe mais garde les adresses, les comptes et le device de confiance. */
     fun forgetPassword() {
-        prefs.edit().remove(K_PASSWORD).remove(K_SESSION).apply()
+        prefs.edit().remove(K_PASSWORD).remove(K_SESSION).remove(K_SUB_PASSWORD).apply()
     }
+
+    // --- serveur de musique : Synology (par défaut, comme avant) ou Subsonic -----------------
+
+    /** Le serveur auquel l'utilisateur s'est connecté en dernier ([Backend]). Absent avant cette version : Synology. */
+    fun backend(): String = prefs.getString(K_BACKEND, Backend.SYNOLOGY) ?: Backend.SYNOLOGY
+
+    fun setBackend(backend: String) {
+        prefs.edit().putString(K_BACKEND, backend).apply()
+    }
+
+    fun saveSubsonic(c: SubsonicCredentials) {
+        prefs.edit()
+            .putString(K_SUB_URL, c.url)
+            .putString(K_SUB_ACCOUNT, c.account)
+            .putString(K_SUB_PASSWORD, encrypt(c.password))
+            .apply()
+    }
+
+    fun loadSubsonic(): SubsonicCredentials? {
+        val url = prefs.getString(K_SUB_URL, null) ?: return null
+        val account = prefs.getString(K_SUB_ACCOUNT, null) ?: return null
+        val password = prefs.getString(K_SUB_PASSWORD, null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: return null
+        return SubsonicCredentials(url, account, password)
+    }
+
+    fun lastSubsonicUrl(): String = prefs.getString(K_SUB_URL, "") ?: ""
+    fun lastSubsonicAccount(): String = prefs.getString(K_SUB_ACCOUNT, "") ?: ""
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -136,6 +172,10 @@ class SecureStore(context: Context) {
         const val K_PIN = "pinned_sha256"
         const val K_QC = "quickconnect_id"
         const val K_SESSION = "nas_session"
+        const val K_BACKEND = "backend"
+        const val K_SUB_URL = "subsonic_url"
+        const val K_SUB_ACCOUNT = "subsonic_account"
+        const val K_SUB_PASSWORD = "subsonic_password"
         const val K_DS_URL = "download_server_url"
         const val K_DS_TOKEN = "download_server_token"
         const val K_DS_PIN = "download_server_pin"

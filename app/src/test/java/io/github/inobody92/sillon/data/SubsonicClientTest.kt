@@ -267,4 +267,34 @@ class SubsonicClientTest {
         assertNull(c.files)
         assertTrue(c.canTranscodeMp3)
     }
+
+    @Test
+    fun `cle de cache d une pochette Subsonic, sans jeton ni sel`() {
+        val c = client()
+        val album = Album("21", "Adele", "Adele", 2011, id = "al1")
+        val avec = c.coverUrl(album, withSid = true)!!
+        val sans = c.coverUrl(album, withSid = false)!!
+        assertEquals(SynoClient.stableKey(sans), SynoClient.stableKey(avec))
+        assertFalse(SynoClient.stableKey(avec).contains("t="))
+        assertTrue(SynoClient.stableKey(avec).contains("id=al-al1"))
+        // Une adresse Synology garde son comportement : seul _sid disparait.
+        assertEquals("https://nas/webapi/x.cgi?api=A&id=1", SynoClient.stableKey("https://nas/webapi/x.cgi?api=A&id=1&_sid=abc"))
+    }
+
+    @Test
+    fun `serveur joignable ou non`() = runBlocking {
+        assertTrue(client().reachable(2_000))
+        val panne = OkHttpClient.Builder().addInterceptor(Interceptor { throw java.io.IOException("réseau coupé") }).build()
+        assertFalse(SubsonicClient("https://x.fr", "lea", "s", panne).reachable(2_000))
+        val certificat = OkHttpClient.Builder().addInterceptor(Interceptor { throw javax.net.ssl.SSLException("certificat") }).build()
+        assertTrue(SubsonicClient("https://x.fr", "lea", "s", certificat).reachable(2_000))
+    }
+
+    @Test
+    fun `messages d erreur de connexion`() {
+        assertEquals("Identifiants incorrects", subsonicErrorMessage(ApiException(40, "Wrong username or password")))
+        assertEquals("Seul HTTPS est accepté", subsonicErrorMessage(IllegalArgumentException("Seul HTTPS est accepté")))
+        assertTrue(subsonicErrorMessage(java.io.IOException("x")).startsWith("Impossible de joindre le serveur"))
+        assertTrue(subsonicErrorMessage(javax.net.ssl.SSLException("x")).startsWith("Certificat non reconnu"))
+    }
 }

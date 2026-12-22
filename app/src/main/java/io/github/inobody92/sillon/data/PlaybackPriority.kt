@@ -18,6 +18,7 @@ object PlaybackPriority {
     /** En-tête posé par les tâches de fond qui passent par le même chemin que la lecture (préchargement, téléchargements). */
     const val BG_HEADER = "X-Sillon-Fond"
     private const val MAX_HOLD_MS = 12_000L
+    private val SUBSONIC_PLAYBACK_OR_AUTH = setOf("stream", "ping")
 
     @Volatile private var loading = false
     @Volatile private var since = 0L
@@ -63,9 +64,14 @@ object PlaybackPriority {
         chain.proceed(if (tagged) req.newBuilder().removeHeader(BG_HEADER).build() else req)
     }
 
-    private fun isPlaybackOrAuth(req: Request): Boolean {
+    /**
+     * La lecture et la connexion ne sont jamais retenues. Synology : `stream.cgi` et les APIs `SYNO.API.*`. Subsonic : `stream`
+     * (lecture) et `ping` (connexion et sonde). Sans cela, le flux attendrait la fin de son propre chargement.
+     */
+    internal fun isPlaybackOrAuth(req: Request): Boolean {
         val url = req.url
         if (url.encodedPath.endsWith("stream.cgi")) return true // lecture ; le fond (préchargement…) porte l'en-tête
+        if (url.encodedPath.contains("/rest/") && url.pathSegments.last().removeSuffix(".view") in SUBSONIC_PLAYBACK_OR_AUTH) return true
         val api = url.queryParameter("api") ?: (req.body as? FormBody)?.let { body ->
             (0 until body.size).firstOrNull { body.name(it) == "api" }?.let { body.value(it) }
         }

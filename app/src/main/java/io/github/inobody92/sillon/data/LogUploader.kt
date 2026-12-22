@@ -47,7 +47,8 @@ object LogUploader {
     private suspend fun run(force: Boolean) {
         val now = System.currentTimeMillis()
         if (!force && now - lastRun < MIN_INTERVAL_MS) return
-        val client = SessionHolder.client ?: return
+        // Les journaux partent dans l'espace de l'utilisateur sur le serveur : sans cette capacité (Subsonic), ils restent sur le téléphone.
+        val userFiles = SessionHolder.client?.files ?: return
         val store = prefs ?: return
         val sent = decodeSent(store.getString(KEY_SENT, null))
         val files = AppLog.files().associateBy { it.name }
@@ -61,7 +62,7 @@ object LogUploader {
             // La signature est prise avant la lecture : si le fichier grossit pendant l'envoi, il repartira au prochain tour.
             val sig = Sig(file.length(), file.lastModified())
             try {
-                client.nasFileWrite(remote, name, file.readBytes())
+                userFiles.nasFileWrite(remote, name, file.readBytes())
                 sent[name] = sig
                 done++
             } catch (e: Exception) {
