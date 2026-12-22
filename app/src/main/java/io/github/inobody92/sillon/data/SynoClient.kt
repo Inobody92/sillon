@@ -40,8 +40,18 @@ class ApiException(val code: Int, message: String) : Exception(message)
 
 class OtpRequiredException : Exception("Code OTP requis")
 
-data class Album(val name: String, val albumArtist: String, val artist: String, val year: Int) {
+/**
+ * Un album. Pour Sillon il se reconnaît à son nom, son artiste et son année : l'égalité ne regarde que ces quatre champs.
+ * [id] est l'identifiant que le serveur lui donne (vide si on ne l'a pas : Audio Station n'en a pas besoin, un serveur
+ * Subsonic oui) ; il sert à interroger le serveur et n'entre ni dans l'égalité ni dans les clés de cache.
+ */
+data class Album(val name: String, val albumArtist: String, val artist: String, val year: Int, val id: String = "") {
     val displayArtist: String get() = albumArtist.ifBlank { artist }
+
+    override fun equals(other: Any?): Boolean =
+        other is Album && name == other.name && albumArtist == other.albumArtist && artist == other.artist && year == other.year
+
+    override fun hashCode(): Int = ((name.hashCode() * 31 + albumArtist.hashCode()) * 31 + artist.hashCode()) * 31 + year
 }
 
 data class Song(
@@ -56,6 +66,9 @@ data class Song(
     val ext: String,
     val genre: String = "",
     val year: Int = 0,
+    /** Identifiants de l'album et de l'artiste chez le serveur, quand il en a besoin (vides sinon). */
+    val albumId: String = "",
+    val artistId: String = "",
 )
 
 /**
@@ -64,7 +77,12 @@ data class Song(
  */
 fun Song.isUnknown(): Boolean = id.isBlank() || (title.isBlank() && ext.isBlank())
 
-data class Artist(val name: String)
+/** Un artiste, reconnu à son nom ; [id] (identifiant chez le serveur, vide si inutile) n'entre pas dans l'égalité. */
+data class Artist(val name: String, val id: String = "") {
+    override fun equals(other: Any?): Boolean = other is Artist && name == other.name
+
+    override fun hashCode(): Int = name.hashCode()
+}
 
 /**
  * Le bot de téléchargement travaille dans un dossier `.telechargement` de la bibliothèque. Audio Station le voit pendant

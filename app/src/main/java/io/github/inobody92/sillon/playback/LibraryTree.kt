@@ -258,16 +258,19 @@ class LibraryTree(private val context: Context) {
     private fun moodItem(mood: Mood): MediaItem =
         MediaItems.folder("radio:${mood.id}", mood.label, "Radio sans fin", playable = true, type = MediaMetadata.MEDIA_TYPE_RADIO_STATION)
 
-    private fun encodeAlbum(a: Album) = "album:${Uri.encode(a.albumArtist)}|${Uri.encode(a.name)}|${Uri.encode(a.artist)}|${a.year}"
+    private fun encodeAlbum(a: Album) =
+        "album:${Uri.encode(a.albumArtist)}|${Uri.encode(a.name)}|${Uri.encode(a.artist)}|${a.year}" +
+            if (a.id.isEmpty()) "" else "|${Uri.encode(a.id)}"
 
     private fun decodeAlbum(id: String): Album? {
         val parts = id.removePrefix("album:").split('|')
-        if (parts.size != 4) return null
+        if (parts.size != 4 && parts.size != 5) return null
         return Album(
             name = Uri.decode(parts[1]),
             albumArtist = Uri.decode(parts[0]),
             artist = Uri.decode(parts[2]),
             year = parts[3].toIntOrNull() ?: 0,
+            id = parts.getOrNull(4)?.let { Uri.decode(it) }.orEmpty(),
         )
     }
 

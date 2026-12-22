@@ -13,6 +13,8 @@ object MediaItems {
     const val SCHEME = "sillon"
     const val EXTRA_PARENT = "sillon.parent"
     const val EXTRA_RADIO = "sillon.radio"
+    const val EXTRA_ALBUM_ID = "sillon.albumId"
+    const val EXTRA_ARTIST_ID = "sillon.artistId"
 
     // Minuteur de sommeil (commande de session et état publié dans les extras de la session)
     const val EXTRA_SLEEP_MODE = "sillon.sleep.mode"
@@ -41,6 +43,8 @@ object MediaItems {
         val extras = Bundle().apply {
             parentId?.let { putString(EXTRA_PARENT, it) }
             radio?.let { putString(EXTRA_RADIO, it) }
+            song.albumId.ifEmpty { album?.id.orEmpty() }.takeIf { it.isNotEmpty() }?.let { putString(EXTRA_ALBUM_ID, it) }
+            song.artistId.takeIf { it.isNotEmpty() }?.let { putString(EXTRA_ARTIST_ID, it) }
         }
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title)
