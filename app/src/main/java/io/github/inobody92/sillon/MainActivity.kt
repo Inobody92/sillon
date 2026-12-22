@@ -75,6 +75,11 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    override fun onStop() {
+        super.onStop()
+        io.github.inobody92.sillon.data.LogUploader.request()   // l'appli passe en arrière-plan : le journal part au NAS (au plus toutes les 10 min)
+    }
+
     private val viewModel: MainViewModel by viewModels()
     private val playerViewModel: PlayerViewModel by viewModels()
 
@@ -82,6 +87,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppSettings.init(applicationContext)
         io.github.inobody92.sillon.data.AppLog.init(applicationContext)
+        io.github.inobody92.sillon.data.LogUploader.init(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)   // pas après une simple rotation
         AppSettings.init(applicationContext)
         OfflineStore.init(applicationContext)
