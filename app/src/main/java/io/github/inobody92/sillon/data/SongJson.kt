@@ -8,6 +8,10 @@ fun Song.toJson(): JSONObject = JSONObject()
     .put("id", id).put("title", title).put("artist", artist).put("album", album)
     .put("albumArtist", albumArtist).put("track", track).put("disc", disc)
     .put("duration", durationSec).put("ext", ext).put("genre", genre).put("year", year)
+    .apply {
+        if (albumId.isNotEmpty()) put("albumId", albumId)
+        if (artistId.isNotEmpty()) put("artistId", artistId)
+    }
 
 fun songFromJson(o: JSONObject): Song = Song(
     id = o.getString("id"),
@@ -21,6 +25,8 @@ fun songFromJson(o: JSONObject): Song = Song(
     ext = o.optString("ext"),
     genre = o.optString("genre"),
     year = o.optInt("year"),
+    albumId = o.optString("albumId"),
+    artistId = o.optString("artistId"),
 )
 
 fun List<Song>.toJsonArray(): JSONArray = JSONArray().also { arr -> forEach { arr.put(it.toJson()) } }

@@ -143,7 +143,7 @@ class HomeViewModel(app: Application, private val client: MusicSource) : Android
         val albums = songs.filter { it.album.isNotBlank() }
             .distinctBy { it.album to it.albumArtist.ifBlank { it.artist } }
             .take(12)
-            .map { Album(it.album, it.albumArtist, it.artist, it.year) }
+            .map { Album(it.album, it.albumArtist, it.artist, it.year, it.albumId) }
         _state.update { it.copy(played = albums) }
     }
 }

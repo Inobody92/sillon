@@ -94,8 +94,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private val AlbumSaver = Saver<Album?, List<Any>>(
-    save = { a -> if (a == null) emptyList() else listOf(a.name, a.albumArtist, a.artist, a.year) },
-    restore = { l -> if (l.size == 4) Album(l[0] as String, l[1] as String, l[2] as String, l[3] as Int) else null },
+    save = { a -> if (a == null) emptyList() else listOf(a.name, a.albumArtist, a.artist, a.year, a.id) },
+    restore = { l ->
+        // 4 éléments : état enregistré avant l'ajout de l'identifiant serveur.
+        if (l.size == 4 || l.size == 5) Album(l[0] as String, l[1] as String, l[2] as String, l[3] as Int, l.getOrNull(4) as? String ?: "") else null
+    },
 )
 
 private val PlaylistSaver = Saver<Playlist?, List<String>>(

@@ -125,7 +125,7 @@ object LibraryIndex {
                     Song(
                         id = a.getString(0), title = a.getString(1), artist = a.getString(2), album = a.getString(3),
                         albumArtist = a.getString(4), track = a.getInt(5), disc = a.getInt(6), durationSec = a.getInt(7),
-                        ext = a.getString(8), genre = a.getString(9), year = a.getInt(10),
+                        ext = a.getString(8), genre = a.getString(9), year = a.getInt(10), albumId = a.optString(11), artistId = a.optString(12),
                     )
                 }
                 if (songs.isNotEmpty()) publish(songs)
@@ -141,7 +141,7 @@ object LibraryIndex {
             songs.forEach { s ->
                 arr.put(
                     JSONArray(
-                        listOf(s.id, s.title, s.artist, s.album, s.albumArtist, s.track, s.disc, s.durationSec, s.ext, s.genre, s.year),
+                        listOf(s.id, s.title, s.artist, s.album, s.albumArtist, s.track, s.disc, s.durationSec, s.ext, s.genre, s.year, s.albumId, s.artistId),
                     ),
                 )
             }

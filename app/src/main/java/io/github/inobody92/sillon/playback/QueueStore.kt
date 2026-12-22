@@ -115,6 +115,8 @@ object QueueStore {
             disc = 1,
             durationSec = ((md.durationMs ?: 0L) / 1000).toInt(),
             ext = uri.lastPathSegment.orEmpty().substringAfterLast('.', ""),
+            albumId = md.extras?.getString(MediaItems.EXTRA_ALBUM_ID).orEmpty(),
+            artistId = md.extras?.getString(MediaItems.EXTRA_ARTIST_ID).orEmpty(),
         )
         return SavedItem(
             song,

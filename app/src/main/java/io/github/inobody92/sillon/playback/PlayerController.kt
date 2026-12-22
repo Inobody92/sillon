@@ -56,6 +56,8 @@ data class PlayerUi(
     val artist: String = "",
     val album: String = "",
     val albumArtist: String = "",
+    /** Identifiant de l'album chez le serveur (vide si le serveur n'en a pas besoin). */
+    val albumId: String = "",
     val artwork: String? = null,
     val isPlaying: Boolean = false,
     val durationMs: Long = 0,
@@ -315,6 +317,7 @@ class PlayerController(context: Context) {
             artist = md.artist?.toString().orEmpty(),
             album = md.albumTitle?.toString().orEmpty(),
             albumArtist = md.albumArtist?.toString().orEmpty(),
+            albumId = md.extras?.getString(MediaItems.EXTRA_ALBUM_ID).orEmpty(),
             artwork = md.artworkUri?.toString(),
             isPlaying = p.isPlaying,
             durationMs = p.duration.takeIf { it > 0 } ?: md.durationMs ?: 0L,

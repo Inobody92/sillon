@@ -228,7 +228,7 @@ fun NowPlayingScreen(
     onOpenArtist: ((String) -> Unit)? = null,
 ) {
     val openAlbum: (() -> Unit)? = onOpenAlbum?.takeIf { ui.album.isNotBlank() }?.let { open ->
-        { open(Album(ui.album, ui.albumArtist, ui.artist, 0)) }
+        { open(Album(ui.album, ui.albumArtist, ui.artist, 0, ui.albumId)) }
     }
     val artistName = ui.artist.ifBlank { ui.albumArtist }
     val openArtist: (() -> Unit)? = onOpenArtist?.takeIf { artistName.isNotBlank() }?.let { open -> { open(artistName) } }
@@ -327,7 +327,7 @@ fun NowPlayingScreen(
                     HideRulesMenu(
                         expanded = menu,
                         onDismiss = { menu = false },
-                        album = Album(ui.album, ui.albumArtist, ui.artist, 0),
+                        album = Album(ui.album, ui.albumArtist, ui.artist, 0, ui.albumId),
                         artistName = ui.albumArtist.ifBlank { ui.artist },
                         extraItems = {
                             androidx.compose.material3.DropdownMenuItem(

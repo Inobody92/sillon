@@ -65,7 +65,7 @@ internal fun songsToJson(songs: List<Song>): String {
     songs.forEach { s ->
         arr.put(
             org.json.JSONArray().put(s.id).put(s.title).put(s.artist).put(s.album).put(s.albumArtist).put(s.track)
-                .put(s.disc).put(s.durationSec).put(s.ext).put(s.genre).put(s.year),
+                .put(s.disc).put(s.durationSec).put(s.ext).put(s.genre).put(s.year).put(s.albumId).put(s.artistId),
         )
     }
     return arr.toString()
@@ -75,7 +75,7 @@ internal fun songsFromJson(text: String): List<Song> = try {
     val arr = org.json.JSONArray(text)
     List(arr.length()) { i ->
         val a = arr.getJSONArray(i)
-        Song(a.getString(0), a.getString(1), a.getString(2), a.getString(3), a.getString(4), a.getInt(5), a.getInt(6), a.getInt(7), a.getString(8), a.getString(9), a.getInt(10))
+        Song(a.getString(0), a.getString(1), a.getString(2), a.getString(3), a.getString(4), a.getInt(5), a.getInt(6), a.getInt(7), a.getString(8), a.getString(9), a.getInt(10), a.optString(11), a.optString(12))
     }
 } catch (_: Exception) {
     emptyList()

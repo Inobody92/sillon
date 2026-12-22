@@ -16,7 +16,7 @@ class SearchEngine(songs: List<Song>) {
         .groupBy { it.song.album to it.song.albumArtist.ifBlank { it.song.artist } }
         .map { (key, list) ->
             val first = list.first().song
-            AlbumEntry(Album(name = key.first, albumArtist = first.albumArtist, artist = first.artist, year = list.maxOf { it.song.year }))
+            AlbumEntry(Album(name = key.first, albumArtist = first.albumArtist, artist = first.artist, year = list.maxOf { it.song.year }, id = first.albumId))
         }
 
     private val artistEntries: List<ArtistEntry> = entries.filter { it.song.artist.isNotBlank() }
