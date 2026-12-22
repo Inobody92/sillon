@@ -42,6 +42,12 @@ interface MusicSource {
      */
     val files: UserFiles? get() = null
 
+    /**
+     * Le serveur répond-il, et vite ? Une requête minuscule, coupée au bout de [timeoutMs] : sert à repérer un réseau trop
+     * faible pour qu'on attende le serveur. Toute réponse HTTP compte (même une erreur) ; seule une panne de réseau est fausse.
+     */
+    suspend fun reachable(timeoutMs: Long = 12_000): Boolean
+
     /** Renouvelle la session quand elle a expiré. Lève une exception si le serveur refuse ou n'est pas joignable. */
     suspend fun refreshSession()
 

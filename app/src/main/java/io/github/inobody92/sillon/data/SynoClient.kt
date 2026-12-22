@@ -102,7 +102,7 @@ data class Playlist(val id: String, val name: String) {
 /** Session active, partagée avec le service de lecture (qui vit hors de l'interface). */
 object SessionHolder {
     @Volatile
-    var client: SynoClient? = null
+    var client: MusicSource? = null
 
     /**
      * Rétablit la session depuis les identifiants enregistrés. Sert au service de lecture quand
@@ -110,12 +110,17 @@ object SessionHolder {
      * Bloquant : à appeler depuis un thread de chargement, jamais depuis le thread principal.
      */
     @Synchronized
-    fun restore(context: android.content.Context): SynoClient? {
+    fun restore(context: android.content.Context): MusicSource? {
         client?.let { return it }
-        val creds = SecureStore(context).load() ?: return null
-        val restored = SynoClient(creds)
+        val store = SecureStore(context)
         return try {
-            kotlinx.coroutines.runBlocking { restored.connect() }
+            val restored: MusicSource = if (store.backend() == Backend.SUBSONIC) {
+                val creds = store.loadSubsonic() ?: return null
+                SubsonicClient(creds.url, creds.account, creds.password).also { kotlinx.coroutines.runBlocking { it.connect() } }
+            } else {
+                val creds = store.load() ?: return null
+                SynoClient(creds).also { kotlinx.coroutines.runBlocking { it.connect() } }
+            }
             client = restored
             restored
         } catch (_: Exception) {
@@ -696,7 +701,7 @@ class SynoClient(val creds: Credentials) : MusicSource, UserFiles {
      * repérer un réseau trop faible pour qu'on attende le NAS. Toute réponse HTTP compte (même une erreur), et un souci de
      * certificat aussi : ce n'est pas une panne de réseau.
      */
-    suspend fun reachable(timeoutMs: Long = 12_000): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun reachable(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
         val url = webapiUrl("query.cgi").newBuilder()
             .addQueryParameter("api", "SYNO.API.Info")
             .addQueryParameter("method", "query")
@@ -795,8 +800,13 @@ class SynoClient(val creds: Credentials) : MusicSource, UserFiles {
 
         /** Clé de cache stable pour une URL : on retire le sid, qui change à chaque connexion. */
         fun stableKey(url: String): String =
-            runCatching { url.toHttpUrl().newBuilder().removeAllQueryParameters("_sid").build().toString() }
-                .getOrDefault(url) // adresse locale (file://) : déjà stable
+            runCatching {
+                val parsed = url.toHttpUrl()
+                val builder = parsed.newBuilder().removeAllQueryParameters("_sid")
+                // Subsonic : le jeton et le sel accompagnent chaque URL et ne servent pas à identifier l'image.
+                if ("/rest/" in parsed.encodedPath) listOf("u", "t", "s", "v", "c", "f").forEach { builder.removeAllQueryParameters(it) }
+                builder.build().toString()
+            }.getOrDefault(url) // adresse locale (file://) : déjà stable
 
         /** Accepte https://hôte[:port] ou hôte[:port] ; refuse le HTTP clair. */
         fun normalizeUrl(input: String): String {

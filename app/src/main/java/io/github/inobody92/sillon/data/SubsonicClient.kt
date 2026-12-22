@@ -55,6 +55,18 @@ class SubsonicClient(
         call("ping")
     }
 
+    /** Un ping sans authentification, coupé au bout de [timeoutMs] : toute réponse HTTP (même une erreur) prouve que le réseau passe. */
+    override suspend fun reachable(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
+        val probe = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        try {
+            probe.newCall(Request.Builder().url(endpoint("ping").build()).build()).execute().use { true }
+        } catch (_: javax.net.ssl.SSLException) {
+            true // problème de certificat : le serveur est là, ce n'est pas une panne de réseau
+        } catch (_: IOException) {
+            false
+        }
+    }
+
     override suspend fun refreshSession() {
         // Aucune session à renouveler : on vérifie seulement que le serveur répond et accepte toujours le compte.
         call("ping")
@@ -427,4 +439,17 @@ class SubsonicClient(
             .addInterceptor(PlaybackPriority.interceptor)
             .build()
     }
+}
+
+/** Message lisible pour l'écran de connexion. */
+fun subsonicErrorMessage(e: Exception): String = when (e) {
+    is ApiException -> when (e.code) {
+        40, 41 -> "Identifiants incorrects"
+        50 -> "Ce compte n'a pas le droit d'utiliser l'application"
+        else -> e.message ?: "Erreur ${e.code}"
+    }
+    is IllegalArgumentException -> e.message ?: "Adresse invalide"
+    is javax.net.ssl.SSLException -> "Certificat non reconnu : le serveur doit présenter un certificat HTTPS valide."
+    is IOException -> "Impossible de joindre le serveur : vérifie l'adresse, le port et ta connexion"
+    else -> e.message ?: "Erreur inconnue"
 }
