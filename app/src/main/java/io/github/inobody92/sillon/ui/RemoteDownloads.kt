@@ -92,7 +92,7 @@ import io.github.inobody92.sillon.data.RemoteArtist
 import io.github.inobody92.sillon.data.RemoteQueue
 import io.github.inobody92.sillon.data.RemoteSong
 import io.github.inobody92.sillon.data.RemoteTask
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -186,7 +186,7 @@ internal fun missingFromLibrary(
 
 class DownloadHubViewModel(
     private val server: DownloadServerClient,
-    private val library: SynoClient,
+    private val library: MusicSource,
     /** Appelé avec le numéro de chaque demande acceptée par le serveur (pour la suivre en arrière-plan). */
     private val onQueued: (Int) -> Unit = {},
     /** Mémoire des demandes, pour pouvoir relancer celles qui ont échoué ou ont été annulées. */

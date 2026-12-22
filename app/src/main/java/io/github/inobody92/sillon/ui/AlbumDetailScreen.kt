@@ -60,7 +60,7 @@ import coil3.ImageLoader
 import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,7 +72,7 @@ data class AlbumDetailState(
     val error: String? = null,
 )
 
-class AlbumDetailViewModel(private val client: SynoClient, private val album: Album) : ViewModel() {
+class AlbumDetailViewModel(private val client: MusicSource, private val album: Album) : ViewModel() {
     private val _state = MutableStateFlow(AlbumDetailState())
     val state: StateFlow<AlbumDetailState> = _state.asStateFlow()
 
@@ -95,7 +95,7 @@ class AlbumDetailViewModel(private val client: SynoClient, private val album: Al
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumDetailScreen(
-    client: SynoClient,
+    client: MusicSource,
     album: Album,
     imageLoader: ImageLoader,
     onBack: () -> Unit,
@@ -184,7 +184,7 @@ fun AlbumDetailScreen(
 @Composable
 private fun Header(
     album: Album,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     canPlay: Boolean,
     onPlay: () -> Unit,
@@ -275,7 +275,7 @@ private fun SongRow(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     downloaded: Boolean,
-    client: SynoClient?,
+    client: MusicSource?,
 ) {
     var menu by remember { mutableStateOf(false) }
     val hidden = rememberIsSongHidden(song)

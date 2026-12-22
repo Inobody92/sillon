@@ -65,7 +65,7 @@ import io.github.inobody92.sillon.data.LibraryIndex
 import io.github.inobody92.sillon.data.RemoteArtist
 import io.github.inobody92.sillon.data.deezerPlaylistId
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,7 +90,7 @@ data class SearchState(
     val hasResults get() = artists.isNotEmpty() || albums.isNotEmpty() || songs.isNotEmpty()
 }
 
-class SearchViewModel(private val client: SynoClient) : ViewModel() {
+class SearchViewModel(private val client: MusicSource) : ViewModel() {
 
     private val _state = MutableStateFlow(SearchState())
     val state: StateFlow<SearchState> = _state.asStateFlow()
@@ -164,7 +164,7 @@ class SearchViewModel(private val client: SynoClient) : ViewModel() {
 @Composable
 fun SearchScreen(
     vm: SearchViewModel,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     onOpenAlbum: (Album) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -402,7 +402,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SongSearchRow(
     song: Song,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     onClick: () -> Unit,
     onPlayNext: () -> Unit,

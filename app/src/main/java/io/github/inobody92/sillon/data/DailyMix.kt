@@ -21,12 +21,12 @@ object DailyMix {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("sillon_mix", Context.MODE_PRIVATE)
 
-    suspend fun get(context: Context, client: SynoClient, regenerate: Boolean = false): List<Song> = withContext(Dispatchers.Default) {
+    suspend fun get(context: Context, client: MusicSource, regenerate: Boolean = false): List<Song> = withContext(Dispatchers.Default) {
         val t0 = android.os.SystemClock.elapsedRealtime()
         TasteStore.init(context) // charge aussi les titres masqués
         val prefs = prefs(context)
         val today = LocalDate.now().toString()
-        val owner = client.creds.url + "|" + client.creds.account
+        val owner = client.sourceKey
 
         if (!regenerate && prefs.getString("owner", null) == owner && prefs.getString("date", null) == today) {
             val saved = prefs.getString("songs", null)

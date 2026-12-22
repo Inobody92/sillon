@@ -9,10 +9,11 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.SynoClient
 
 @Composable
-fun rememberImageLoader(client: SynoClient): ImageLoader {
+fun rememberImageLoader(client: MusicSource): ImageLoader {
     val context = LocalContext.current
     return remember(client) {
         ImageLoader.Builder(context)

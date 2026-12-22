@@ -81,7 +81,7 @@ import io.github.inobody92.sillon.data.PlayHistory
 import io.github.inobody92.sillon.data.Mood
 import io.github.inobody92.sillon.data.MoodStore
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,7 +101,7 @@ data class HomeState(
     val played: List<Album> = emptyList(),
 )
 
-class HomeViewModel(app: Application, private val client: SynoClient) : AndroidViewModel(app) {
+class HomeViewModel(app: Application, private val client: MusicSource) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state.asStateFlow()
@@ -152,7 +152,7 @@ class HomeViewModel(app: Application, private val client: SynoClient) : AndroidV
 @Composable
 fun HomeScreen(
     vm: HomeViewModel,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     libraryGenres: List<String>,
     onPlayMix: (List<Song>) -> Unit,
@@ -286,7 +286,7 @@ fun HomeScreen(
 private fun AlbumRow(
     title: String,
     albums: List<Album>,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     onOpen: (Album) -> Unit,
 ) {
@@ -324,7 +324,7 @@ private fun AlbumRow(
 @Composable
 private fun MixCard(
     state: HomeState,
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     onPlay: () -> Unit,
     onRegenerate: () -> Unit,

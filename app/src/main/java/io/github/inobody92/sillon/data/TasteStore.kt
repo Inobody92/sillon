@@ -82,7 +82,7 @@ object TasteStore {
     }
 
     /** Relit les notes du NAS si elles datent de plus de [REFRESH_MS] (ou si [force]). */
-    fun refresh(client: SynoClient, force: Boolean = false) {
+    fun refresh(client: MusicSource, force: Boolean = false) {
         scope.launch {
             lock.withLock {
                 val age = System.currentTimeMillis() - _state.value.loadedAt

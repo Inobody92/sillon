@@ -39,11 +39,12 @@ object NasProfile {
     }
 
     /** Relit le profil du NAS, le fusionne avec l'état local et le réécrit s'il a changé. */
-    fun sync(client: SynoClient) {
+    fun sync(client: MusicSource) {
+        val files = client.files ?: return   // ce serveur ne range pas de fichiers : le profil reste local
         scope.launch {
             lock.withLock {
                 try {
-                    val remote = client.nasFileRead("$DIR/$NAME")?.let { parse(String(it)) }
+                    val remote = files.nasFileRead("$DIR/$NAME")?.let { parse(String(it)) }
                     val before = snapshot()
                     if (remote != null) {
                         ExposureStore.mergeFrom(appContext, remote.exposure)
@@ -56,7 +57,7 @@ object NasProfile {
                     val after = snapshot()
                     // On écrit si le fichier n'existe pas encore, ou s'il manque quelque chose par rapport à nous.
                     if (remote == null || remote.exposure != after.exposure || remote.listen != after.listen || remote.rules != after.rules || remote.accent != after.accent || remote.discovery != after.discovery) {
-                        client.nasFileWrite(DIR, NAME, serialize(after).toByteArray())
+                        files.nasFileWrite(DIR, NAME, serialize(after).toByteArray())
                         Log.i(TAG, "profil écrit sur le NAS (${after.exposure.size} expositions, ${after.listen.size} écoutes)")
                     } else {
                         Log.i(TAG, "profil du NAS à jour (${before.exposure.size} expositions, ${before.listen.size} écoutes)")
@@ -73,10 +74,10 @@ object NasProfile {
         pushJob?.cancel()
         pushJob = scope.launch {
             delay(PUSH_DELAY_MS)
-            val client = SessionHolder.client ?: return@launch
+            val files = SessionHolder.client?.files ?: return@launch
             lock.withLock {
                 try {
-                    client.nasFileWrite(DIR, NAME, serialize(snapshot()).toByteArray())
+                    files.nasFileWrite(DIR, NAME, serialize(snapshot()).toByteArray())
                 } catch (e: Exception) {
                     Log.w(TAG, "envoi du profil impossible : ${e.message}")
                 }

@@ -29,7 +29,7 @@ import io.github.inobody92.sillon.data.normalizeKey
 import io.github.inobody92.sillon.data.weightedSample
 import io.github.inobody92.sillon.data.SessionHolder
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -54,7 +54,7 @@ class LibraryTree(private val context: Context) {
 
     fun parentOf(songId: String): String? = parents[songId]
 
-    suspend fun client(): SynoClient? =
+    suspend fun client(): MusicSource? =
         SessionHolder.client ?: withContext(Dispatchers.IO) { SessionHolder.restore(context) }
 
     fun rootItem(): MediaItem = MediaItems.folder(ROOT, "Sillon")

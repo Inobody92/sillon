@@ -50,7 +50,7 @@ import io.github.inobody92.sillon.data.Likes
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.offlinePlaylists
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,7 +65,7 @@ data class PlaylistsState(
 )
 
 /** Partagé entre l'onglet Playlists et les boîtes « Ajouter à une playlist ». */
-class PlaylistsViewModel(private val client: SynoClient) : ViewModel() {
+class PlaylistsViewModel(private val client: MusicSource) : ViewModel() {
 
     private val _state = MutableStateFlow(PlaylistsState())
     val state: StateFlow<PlaylistsState> = _state.asStateFlow()

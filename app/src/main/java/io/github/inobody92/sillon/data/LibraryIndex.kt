@@ -61,7 +61,7 @@ object LibraryIndex {
     }
 
     /** Vérifie que l'index est à jour (même nombre de titres, pas trop ancien) et le reconstruit sinon, en arrière-plan. */
-    fun ensure(client: SynoClient) {
+    fun ensure(client: MusicSource) {
         scope.launch {
             buildLock.withLock {
                 try {
@@ -80,13 +80,13 @@ object LibraryIndex {
      * Le NAS a-t-il renuméroté ses titres (nouveau scan de la bibliothèque) ? Même nombre de titres, mais les premiers titres
      * qu'il donne ne sont pas dans l'index : ses identifiants sont périmés (une playlist créée avec eux serait vide).
      */
-    private suspend fun looksRenumbered(client: SynoClient): Boolean {
+    private suspend fun looksRenumbered(client: MusicSource): Boolean {
         // Sans le dossier d'attente du bot, que l'index ignore : ses titres seraient pris pour des inconnus.
         val sample = runCatching { client.libraryPage(0, 8) }.getOrDefault(emptyList()).filterNot { isTempDownloadAlbum(it.album) }
         return sample.isNotEmpty() && engine.songsByIds(sample.map { it.id }).size < sample.size
     }
 
-    private suspend fun build(client: SynoClient, total: Int) {
+    private suspend fun build(client: MusicSource, total: Int) {
         _state.value = _state.value.copy(building = true)
         val songs = coroutineScope {
             val gate = Semaphore(3)

@@ -55,7 +55,7 @@ import io.github.inobody92.sillon.data.OfflineCollection
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.launch
 
 fun formatBytes(bytes: Long): String = when {
@@ -72,7 +72,7 @@ fun formatBytes(bytes: Long): String = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
-    client: SynoClient?,
+    client: MusicSource?,
     onClose: (() -> Unit)?,
     onRetry: (() -> Unit)?,
     onPlay: (songs: List<Song>, startIndex: Int) -> Unit,
