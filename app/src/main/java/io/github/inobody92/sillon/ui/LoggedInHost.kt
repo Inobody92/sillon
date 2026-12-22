@@ -233,6 +233,7 @@ fun LoggedInHost(client: MusicSource, playerViewModel: PlayerViewModel, onLogout
     // « Titres likés » : synchronisation avec le NAS à chaque connexion, et affichage des erreurs éventuelles.
     LaunchedEffect(client) { Likes.sync(client); io.github.inobody92.sillon.data.Hidden.sync(client) }
     LaunchedEffect(client) { io.github.inobody92.sillon.data.NasProfile.sync(client) }
+    LaunchedEffect(client) { io.github.inobody92.sillon.data.LogUploader.request(force = true) }   // journal de l'appli -> NAS
     // Découvertes du jour : calculées à l'ouverture si ce n'est pas déjà fait, puis chaque jour en arrière-plan.
     val discoveries by io.github.inobody92.sillon.data.DiscoveryStore.state.collectAsStateWithLifecycle()
     val discoveryOn by AppSettings.discovery.collectAsStateWithLifecycle()

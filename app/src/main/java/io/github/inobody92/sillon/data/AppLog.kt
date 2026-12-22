@@ -61,6 +61,12 @@ object AppLog {
         watchNetwork(app)
     }
 
+    /** Fichiers du journal qui existent (le plus récent d'abord), pour les envoyer au NAS : voir [LogUploader]. */
+    fun files(): List<File> {
+        val folder = synchronized(lock) { dir } ?: return emptyList()
+        return (listOf(FILE) + (1 until KEEP).map { "sillon.$it.log" }).map { File(folder, it) }.filter { it.isFile }
+    }
+
     fun d(tag: String, msg: String) = log("D", tag, msg, null)
     fun i(tag: String, msg: String) = log("I", tag, msg, null)
     fun w(tag: String, msg: String, t: Throwable? = null) = log("W", tag, msg, t)
