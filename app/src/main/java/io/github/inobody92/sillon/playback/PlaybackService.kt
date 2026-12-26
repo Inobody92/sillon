@@ -92,7 +92,9 @@ class PlaybackService : MediaLibraryService() {
     private var priorityEndJob: Job? = null
     private var saveJob: Job? = null
     private lateinit var prefetchSources: CacheDataSource.Factory
-    private val prefetchJobs = mutableMapOf<String, Job>()
+    // Lue/vidée par le thread principal, mais aussi modifiée depuis les threads d'E/S (fin d'un préchargement) :
+    // une table concurrente évite le plantage « ConcurrentModificationException » quand on enchaîne suivant/précédent.
+    private val prefetchJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     /** Un seul préchargement à la fois : le titre en cours garde toute la bande passante. */
     private val prefetchGate = Semaphore(1)
 
