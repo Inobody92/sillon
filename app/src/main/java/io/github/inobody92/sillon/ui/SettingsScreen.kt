@@ -23,6 +23,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,17 +47,20 @@ import io.github.inobody92.sillon.playback.AudioCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.PlayerVisual
+import io.github.inobody92.sillon.data.TurntableSpeed
 import io.github.inobody92.sillon.data.UpdateChecker
 import io.github.inobody92.sillon.data.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    client: SynoClient,
+    client: MusicSource,
     onClose: () -> Unit,
     onOpenDownloads: () -> Unit,
+    /** Null : pas de serveur de téléchargement configuré, donc pas d'import de compte Deezer. */
+    onOpenDeezerAccount: (() -> Unit)? = null,
     onOpenTaste: () -> Unit,
     onOpenHidden: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -66,8 +70,10 @@ fun SettingsScreen(
     val theme by AppSettings.theme.collectAsStateWithLifecycle()
     val dynamicColors by AppSettings.dynamicColors.collectAsStateWithLifecycle()
     val visual by AppSettings.playerVisual.collectAsStateWithLifecycle()
+    val turntableSpeed by AppSettings.turntableSpeed.collectAsStateWithLifecycle()
     val wifiOnly by AppSettings.downloadWifiOnly.collectAsStateWithLifecycle()
     val autoLikes by AppSettings.autoDownloadLikes.collectAsStateWithLifecycle()
+    val similarAfterSingle by AppSettings.similarAfterSingle.collectAsStateWithLifecycle()
     val offline by OfflineStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,6 +117,12 @@ fun SettingsScreen(
                 Section("Écran de lecture")
                 PlayerVisual.entries.forEach { v ->
                     OptionRow(v.label, selected = visual == v) { AppSettings.setPlayerVisual(v) }
+                }
+                if (visual == PlayerVisual.TURNTABLE) {
+                    Section("Vitesse du vinyle")
+                    TurntableSpeed.entries.forEach { sp ->
+                        OptionRow(sp.label, selected = turntableSpeed == sp) { AppSettings.setTurntableSpeed(sp) }
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -210,15 +222,56 @@ fun SettingsScreen(
                     }
                     Switch(checked = autoLikes, onCheckedChange = { AppSettings.setAutoDownloadLikes(it) })
                 }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Enchaîner des titres proches", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Un titre lancé seul est suivi de titres de ta bibliothèque proches par le genre, l'époque, ton goût et les artistes que Deezer juge proches (il reçoit le nom de l'artiste lancé).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = similarAfterSingle, onCheckedChange = { AppSettings.setSimilarAfterSingle(it) })
+                }
                 OutlinedButton(onClick = onOpenDownloads, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Gérer les téléchargements · ${formatBytes(offline.bytes)}")
                 }
 
+                if (onOpenDeezerAccount != null) {
+                    OutlinedButton(onClick = onOpenDeezerAccount, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("Importer mon compte Deezer")
+                    }
+                }
                 OutlinedButton(onClick = onOpenTaste, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Mes goûts (notes par artiste et genre)")
                 }
                 OutlinedButton(onClick = onOpenHidden, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("Titres masqués")
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Section("Découvertes")
+                val discovery by AppSettings.discovery.collectAsStateWithLifecycle()
+                val discoveryNotify by AppSettings.discoveryNotify.collectAsStateWithLifecycle()
+                val context = androidx.compose.ui.platform.LocalContext.current
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Suggestions du jour", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Chaque jour : sorties récentes de tes artistes, artistes proches et pépites peu connues, à télécharger d'un geste. " +
+                                "Rien n'est téléchargé sans ton accord. Nécessite le serveur de téléchargement ; les noms de tes artistes " +
+                                "préférés sont envoyés à Deezer pour trouver des artistes proches.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = discovery, onCheckedChange = { AppSettings.setDiscovery(it); io.github.inobody92.sillon.data.DiscoveryScheduler.update(context) })
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Notification quotidienne", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = discoveryNotify && discovery, enabled = discovery, onCheckedChange = { AppSettings.setDiscoveryNotify(it) })
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -230,7 +283,7 @@ fun SettingsScreen(
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Section("Compte")
                 Text(
-                    "${client.creds.account} · ${client.creds.url.removePrefix("https://")}",
+                    client.displayName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -309,6 +362,14 @@ private fun UpdateSection() {
     ) { Text(if (checking) "Vérification…" else "Vérifier maintenant") }
     status?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+    var showNotes by remember { mutableStateOf(false) }
+    TextButton(onClick = { showNotes = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Voir les nouveautés") }
+    if (showNotes) {
+        io.github.inobody92.sillon.ui.WhatsNewDialog(
+            io.github.inobody92.sillon.data.WhatsNew.entries.take(io.github.inobody92.sillon.data.WhatsNew.MAX_SHOWN),
+            onDismiss = { showNotes = false },
+        )
     }
 }
 

@@ -36,7 +36,9 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import io.github.inobody92.sillon.data.AppLog
 import io.github.inobody92.sillon.data.AppSettings
+import io.github.inobody92.sillon.data.PlaybackPriority
 import io.github.inobody92.sillon.widget.WidgetUpdater
 import io.github.inobody92.sillon.data.Hidden
 import io.github.inobody92.sillon.data.HiddenRules
@@ -60,6 +62,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Call
 import java.io.IOException
 
@@ -76,6 +80,8 @@ import java.io.IOException
 class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var castPlayer: Player? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val equalizer = EqualizerEffect()
     private lateinit var tree: LibraryTree
@@ -84,9 +90,15 @@ class PlaybackService : MediaLibraryService() {
     /** Morceau pour lequel on a déjà tenté une reconnexion (évite les boucles). */
     private var retriedMediaId: String? = null
     private var refillingRadio = false
+    private var bufferingSince = 0L
+    private var priorityEndJob: Job? = null
     private var saveJob: Job? = null
     private lateinit var prefetchSources: CacheDataSource.Factory
-    private val prefetchJobs = mutableMapOf<String, Job>()
+    // Lue/vidée par le thread principal, mais aussi modifiée depuis les threads d'E/S (fin d'un préchargement) :
+    // une table concurrente évite le plantage « ConcurrentModificationException » quand on enchaîne suivant/précédent.
+    private val prefetchJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    /** Un seul préchargement à la fois : le titre en cours garde toute la bande passante. */
+    private val prefetchGate = Semaphore(1)
 
     // Minuteur de sommeil : état gardé dans le service pour survivre à la fermeture de l'écran.
     private var sleepJob: Job? = null
@@ -98,6 +110,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         AppSettings.init(applicationContext)
+        AppLog.init(applicationContext)
+        AppLog.i("service", "service de lecture créé")
         OfflineStore.init(applicationContext)
         Likes.init(applicationContext)
         TasteStore.init(applicationContext) // goûts, titres masqués et statistiques d'écoute (aussi sans l'application ouverte)
@@ -129,9 +143,10 @@ class PlaybackService : MediaLibraryService() {
             .setUpstreamDataSourceFactory(
                 ResolvingDataSource.Factory(OkHttpDataSource.Factory(callFactory), networkResolver),
             )
-            .setCacheKeyFactory { spec -> "${spec.uri}#${AppSettings.currentQuality(applicationContext).name}" }
+            .setCacheKeyFactory { spec -> AudioCache.keyFor(applicationContext, spec.uri.toString()) }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         prefetchSources = cacheFactory
+        HeadWarmer.attach(cacheFactory)
         // Titre téléchargé : on lit le fichier local, sans cache ni NAS (marche hors connexion).
         val offlineResolver = ResolvingDataSource.Resolver { spec: DataSpec ->
             if (spec.uri.scheme != MediaItems.SCHEME) {
@@ -178,6 +193,36 @@ class PlaybackService : MediaLibraryService() {
                 .collect { (on, gains) -> equalizer.update(on, gains) }
         }
 
+        attachCommonListeners(player)
+
+        // Toucher la notification (ou le lecteur réduit de l'écran verrouillé) ramène dans l'application, sur la lecture.
+        val openApp = android.app.PendingIntent.getActivity(
+            this, 0, io.github.inobody92.sillon.MainActivity.openPlayerIntent(this),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        exoPlayer = player
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback()).setSessionActivity(openApp).build()
+        setUpCast(player)
+        WidgetUpdater(applicationContext, player, scope).start()   // widget de l'écran d'accueil
+
+        restoreQueue(player)
+        refreshLikeButton()
+        // Le cœur de la notification et de la voiture suit l'état « liké » du titre en cours.
+        scope.launch { Likes.state.collect { refreshLikeButton() } }
+        // Pendant la lecture, on mémorise la position toutes les 20 s (un plantage ne fait pas perdre plus).
+        scope.launch {
+            while (true) {
+                delay(20_000)
+                if (player.isPlaying) saveNow(player)
+            }
+        }
+    }
+
+    /**
+     * Écouteurs communs à tous les lecteurs de la session (ExoPlayer sur le téléphone, CastPlayer vers un Chromecast) :
+     * historique, goûts, radio, sauvegarde de la file, minuteur, reconnexion.
+     */
+    private fun attachCommonListeners(player: Player) {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 retriedMediaId = null
@@ -216,11 +261,30 @@ class PlaybackService : MediaLibraryService() {
 
             // Un titre est prêt : c'est le moment de préparer les suivants.
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) prefetchNext(player)
+                if (player is ExoPlayer) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> if (player.playWhenReady) holdPriority("tampon")
+                        Player.STATE_READY -> if (player.playWhenReady) releasePrioritySoon()
+                        else -> releasePriorityNow() // arrêt, fin de file
+                    }
+                }
+                if (playbackState == Player.STATE_BUFFERING) bufferingSince = android.os.SystemClock.elapsedRealtime()
+                if (playbackState == Player.STATE_READY) {
+                    if (bufferingSince > 0L) {
+                        val waited = android.os.SystemClock.elapsedRealtime() - bufferingSince
+                        if (waited > 700) AppLog.w("lecture", "$waited ms d'attente avant de pouvoir lire (titre ${player.currentMediaItem?.mediaId})")
+                        bufferingSince = 0L
+                    }
+                    prefetchNext(player)
+                }
             }
 
             // « Fin du titre » / « fin de la file » : le lecteur s'est mis en pause tout seul, le minuteur a fait son travail.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (player is ExoPlayer) {
+                    if (!playWhenReady) releasePriorityNow()
+                    else if (player.playbackState == Player.STATE_BUFFERING) holdPriority("lecture demandée")
+                }
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                     (sleepMode == SLEEP_TRACK || sleepMode == SLEEP_QUEUE)
                 ) {
@@ -239,6 +303,11 @@ class PlaybackService : MediaLibraryService() {
 
             // Session NAS expirée en cours de route : on se reconnecte une fois puis on reprend.
             override fun onPlayerError(error: PlaybackException) {
+                releasePriorityNow() // en erreur, la lecture ne charge plus : le reste ne doit pas rester bloqué
+                AppLog.e(
+                    "lecture",
+                    "erreur ${error.errorCodeName} : ${error.message} (titre ${player.currentMediaItem?.mediaId}, cause ${error.cause?.let { it::class.simpleName + ": " + it.message }})",
+                )
                 val mediaId = player.currentMediaItem?.mediaId ?: return
                 if (retriedMediaId == mediaId) return
                 retriedMediaId = mediaId
@@ -249,26 +318,29 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
+    }
 
-        // Toucher la notification (ou le lecteur réduit de l'écran verrouillé) ramène dans l'application, sur la lecture.
-        val openApp = android.app.PendingIntent.getActivity(
-            this, 0, io.github.inobody92.sillon.MainActivity.openPlayerIntent(this),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback()).setSessionActivity(openApp).build()
-        WidgetUpdater(applicationContext, player, scope).start()   // widget de l'écran d'accueil
+    /** La lecture se charge : elle a toute la bande passante, les préchargements s'arrêtent (ils reprendront une fois le titre prêt). */
+    private fun holdPriority(reason: String) {
+        priorityEndJob?.cancel()
+        PlaybackPriority.begin(reason)
+        HeadWarmer.cancel()
+        prefetchJobs.values.forEach { it.cancel() }
+        prefetchJobs.clear()
+    }
 
-        restoreQueue(player)
-        refreshLikeButton()
-        // Le cœur de la notification et de la voiture suit l'état « liké » du titre en cours.
-        scope.launch { Likes.state.collect { refreshLikeButton() } }
-        // Pendant la lecture, on mémorise la position toutes les 20 s (un plantage ne fait pas perdre plus).
-        scope.launch {
-            while (true) {
-                delay(20_000)
-                if (player.isPlaying) saveNow(player)
-            }
+    /** Titre prêt : on garde la priorité un court instant, le temps que le tampon se remplisse, puis le reste reprend. */
+    private fun releasePrioritySoon() {
+        priorityEndJob?.cancel()
+        priorityEndJob = scope.launch {
+            delay(PRIORITY_GRACE_MS)
+            PlaybackPriority.end()
         }
+    }
+
+    private fun releasePriorityNow() {
+        priorityEndJob?.cancel()
+        PlaybackPriority.end()
     }
 
     /**
@@ -276,8 +348,11 @@ class PlaybackService : MediaLibraryService() {
      * pour que l'enchaînement ne dépende plus du réseau et que le NAS ne soit sollicité qu'une fois.
      */
     private fun prefetchNext(player: Player) {
+        if (player !is ExoPlayer) return // vers un Chromecast, c'est lui qui lit : rien à précharger sur le téléphone
         val timeline = player.currentTimeline
         if (timeline.isEmpty) return
+        // Le titre en cours d'abord : on ne précharge qu'une fois qu'il est prêt (onPlaybackStateChanged relance l'appel).
+        if (player.playbackState != Player.STATE_READY) return
         val targets = mutableListOf<MediaItem>()
         var index = player.currentMediaItemIndex
         for (i in 0 until PREFETCH_AHEAD) {
@@ -293,12 +368,18 @@ class PlaybackService : MediaLibraryService() {
             if (prefetchJobs.containsKey(id) || OfflineStore.file(id) != null) continue
             val job = scope.launch(Dispatchers.IO) {
                 try {
-                    val source = prefetchSources.createDataSource()
-                    val writer = CacheWriter(source, DataSpec.Builder().setUri(uri).build(), ByteArray(64 * 1024), null)
-                    coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
-                    writer.cache()
-                } catch (_: Exception) {
+                    delay(PREFETCH_DELAY_MS)
+                    prefetchGate.withPermit {
+                        val source = prefetchSources.createDataSource()
+                        val writer = CacheWriter(source, DataSpec.Builder().setUri(uri).setHttpRequestHeaders(mapOf(PlaybackPriority.BG_HEADER to "1")).build(), ByteArray(64 * 1024), null)
+                        coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
+                        writer.cache()
+                    }
+                } catch (e: Exception) {
                     // Réseau coupé ou titre indisponible : la lecture normale réessaiera le moment venu.
+                    if (e !is kotlinx.coroutines.CancellationException && e !is java.io.InterruptedIOException) {
+                        AppLog.w("préchargement", "titre $id : ${e::class.simpleName}: ${e.message}")
+                    }
                 } finally {
                     prefetchJobs.remove(id)
                 }
@@ -441,6 +522,59 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    // --- diffusion vers un Chromecast ------------------------------------------------------
+
+    /**
+     * Prépare le CastPlayer dès que le SDK est prêt. Quand une session Cast démarre, la file passe du lecteur du téléphone à celui
+     * du Chromecast (titre, position et état conservés) ; quand elle s'arrête, elle revient. Sans Play Services : rien ne change.
+     */
+    private fun setUpCast(local: ExoPlayer) {
+        CastSupport.init(applicationContext)
+        CastSupport.whenReady { castContext ->
+            if (session == null) return@whenReady
+            try {
+                val converter = SillonCastConverter(
+                    streamUrl = { id, ext -> activeClient()?.streamUrl(id, ext, AppSettings.currentQuality(applicationContext)) },
+                    coverUrl = { id -> activeClient()?.songCoverUrl(id, withSid = true) },
+                )
+                val cast = androidx.media3.cast.CastPlayer(castContext, converter)
+                castPlayer = cast
+                attachCommonListeners(cast)
+                cast.setSessionAvailabilityListener(object : androidx.media3.cast.SessionAvailabilityListener {
+                    override fun onCastSessionAvailable() = switchPlayer(cast)
+                    override fun onCastSessionUnavailable() = switchPlayer(local)
+                })
+                if (cast.isCastSessionAvailable) switchPlayer(cast)
+            } catch (t: Throwable) {
+                android.util.Log.w("SillonCast", "Diffusion indisponible", t)
+            }
+        }
+    }
+
+    /** Fait passer la session sur [target] en lui transmettant la file, le titre et la position en cours. */
+    private fun switchPlayer(target: Player) {
+        val s = session ?: return
+        val from = s.player
+        if (from === target) return
+        val items = List(from.mediaItemCount) { from.getMediaItemAt(it) }
+        val index = from.currentMediaItemIndex
+        val position = from.currentPosition
+        val playWhenReady = from.playWhenReady && from.playbackState != Player.STATE_ENDED
+        val shuffle = from.shuffleModeEnabled
+        val repeat = from.repeatMode
+        from.stop()
+        from.clearMediaItems()
+        s.player = target
+        target.shuffleModeEnabled = shuffle
+        target.repeatMode = repeat
+        if (items.isNotEmpty()) {
+            target.setMediaItems(items, index.coerceIn(0, items.size - 1), position)
+            target.playWhenReady = playWhenReady
+            target.prepare()
+        }
+        refreshLikeButton()
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -450,13 +584,19 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        AppLog.i("service", "service de lecture arrêté")
+        HeadWarmer.attach(null)
         equalizer.release()
         prefetchJobs.values.forEach { it.cancel() }
         session?.player?.let { p -> QueueStore.snapshot(p)?.let { QueueStore.write(applicationContext, it) } }
+        castPlayer?.run { (this as? androidx.media3.cast.CastPlayer)?.setSessionAvailabilityListener(null); release() }
+        castPlayer = null
         session?.run {
             player.release()
             release()
         }
+        exoPlayer?.release()
+        exoPlayer = null
         session = null
         scope.cancel()
         super.onDestroy()
@@ -486,6 +626,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(LIKE_COMMAND)
                 .add(SLEEP_COMMAND)
+                .add(PLAY_OR_CONTINUE_COMMAND)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -510,6 +651,10 @@ class PlaybackService : MediaLibraryService() {
             }
             if (customCommand.customAction == SLEEP_COMMAND.customAction) {
                 startSleep(session.player, args.getString(EXTRA_SLEEP_MODE).orEmpty(), args.getInt(EXTRA_SLEEP_MINUTES, 0))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == PLAY_OR_CONTINUE_COMMAND.customAction) {
+                scope.launch { playOrContinue(session.player) }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
@@ -617,6 +762,39 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
+     * Lecture demandée depuis le widget : si la file est vide ou si plus rien ne suit le titre en cours (un titre
+     * lancé seul), on enchaîne sur le mix du jour plutôt que de s'arrêter après cette musique.
+     */
+    private suspend fun playOrContinue(player: Player) {
+        PlaybackPriority.begin("widget")
+        val nothingNext = player.mediaItemCount == 0 ||
+            (!player.hasNextMediaItem() && player.repeatMode == Player.REPEAT_MODE_OFF)
+        if (nothingNext) {
+            val mix = try {
+                tree.expand(LibraryTree.MIX).orEmpty()
+            } catch (_: Exception) {
+                emptyList() // NAS injoignable : on lit simplement ce qu'il y a
+            }
+            if (player.mediaItemCount == 0) {
+                if (mix.isNotEmpty()) player.setMediaItems(mix, 0, 0L)
+            } else {
+                val currentId = player.currentMediaItem?.mediaId
+                val more = mix.filter { it.mediaId != currentId }
+                if (more.isNotEmpty()) {
+                    val ended = player.playbackState == Player.STATE_ENDED
+                    val firstNew = player.mediaItemCount
+                    player.addMediaItems(more)
+                    if (ended) player.seekTo(firstNew, 0L) // le titre était fini : on repart sur le premier du mix
+                }
+            }
+        }
+        if (player.mediaItemCount > 0) {
+            player.prepare()
+            player.play()
+        }
+    }
+
+    /**
      * Remplace les éléments « sans adresse » (identifiants de conteneurs, requêtes vocales) par de vrais titres.
      * Les éléments venus d'une autre application ([fromSelf] faux) sont toujours reconstruits depuis leur identifiant :
      * leur adresse et leurs métadonnées sont ignorées (sinon le lecteur téléchargerait n'importe quelle URL avec le
@@ -653,9 +831,12 @@ class PlaybackService : MediaLibraryService() {
         const val SLEEP_QUEUE = MediaItems.SLEEP_QUEUE
         const val RADIO_LOW_WATER = 5
         const val PREFETCH_AHEAD = 2
+        const val PRIORITY_GRACE_MS = 2_500L
+        const val PREFETCH_DELAY_MS = 3_000L
         const val SLEEP_FADE_MS = 8_000L
         const val TAG_CALLERS = "SillonAppelants"
         val LIKE_COMMAND = SessionCommand("sillon.TOGGLE_LIKE", Bundle.EMPTY)
         val SLEEP_COMMAND = SessionCommand("sillon.SLEEP", Bundle.EMPTY)
+        val PLAY_OR_CONTINUE_COMMAND = SessionCommand(MediaItems.PLAY_OR_CONTINUE, Bundle.EMPTY)
     }
 }

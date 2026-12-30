@@ -28,7 +28,7 @@ object Downloads {
 
     private const val WORK_NAME = "sillon-downloads"
 
-    suspend fun pinAlbum(context: Context, client: SynoClient, album: Album) {
+    suspend fun pinAlbum(context: Context, client: MusicSource, album: Album) {
         val songs = client.songs(album)
         OfflineStore.init(context)
         OfflineStore.pin(
@@ -38,7 +38,7 @@ object Downloads {
         schedule(context)
     }
 
-    suspend fun pinPlaylist(context: Context, client: SynoClient, playlist: Playlist) {
+    suspend fun pinPlaylist(context: Context, client: MusicSource, playlist: Playlist) {
         val songs = client.playlistSongs(playlist.id)
         OfflineStore.init(context)
         OfflineStore.pin(
@@ -48,9 +48,28 @@ object Downloads {
         schedule(context)
     }
 
+    /** Épingle tous les titres d'un artiste. Renvoie leur nombre ; lève une erreur s'il n'y en a aucun. */
+    suspend fun pinArtist(context: Context, client: MusicSource, artist: String): Int {
+        val songs = client.songsByArtist(artist)
+        if (songs.isEmpty()) throw IOException("Aucun titre pour $artist")
+        OfflineStore.init(context)
+        OfflineStore.pin(
+            OfflineCollection(OfflineStore.artistKey(artist), "artist", artist, "Artiste", songs.map { it.id }),
+            songs,
+        )
+        schedule(context)
+        return songs.size
+    }
+
     fun unpin(context: Context, collectionId: String) {
         OfflineStore.init(context)
         OfflineStore.unpin(collectionId)
+    }
+
+    /** Relance la file si des titres attendent : à chaque ouverture de l'application, au cas où un passage se serait arrêté. */
+    fun resumePending(context: Context) {
+        OfflineStore.init(context)
+        if (OfflineStore.state.value.pendingCount > 0) schedule(context)
     }
 
     /**
@@ -88,27 +107,44 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         while (true) {
             // On relit la file à chaque tour : des titres peuvent avoir été ajoutés pendant le téléchargement.
             val song = OfflineStore.nextPending() ?: break
-            setForeground(foregroundInfo(ctx, song.title, done, done + OfflineStore.state.value.pendingCount))
+            // L'avant-plan est un confort (notification, priorité) : Android peut le refuser (application en arrière-plan,
+            // limite de durée) sans que ce soit une raison d'abandonner la file.
+            try {
+                setForeground(foregroundInfo(ctx, song.title, done, done + OfflineStore.state.value.pendingCount))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             val ok = try {
                 fetch(client, song)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
                 return Result.retry() // réseau perdu : WorkManager réessaiera plus tard
+            } catch (_: Exception) {
+                // Erreur inattendue sur CE titre (fichier, disque…) : on l'écarte plutôt que de tuer toute la file.
+                false
             }
             if (ok) done++ else OfflineStore.skip(song)
         }
         return Result.success()
     }
 
-    private suspend fun fetch(client: SynoClient, song: Song): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun fetch(client: MusicSource, song: Song): Boolean = withContext(Dispatchers.IO) {
         val part = OfflineStore.partFile(song)
         var saved = false
         // Deux essais : si la session a expiré, le NAS répond du JSON au lieu de l'audio.
         for (attempt in 1..2) {
             val url = client.streamUrl(song.id, song.ext, AudioQuality.ORIGINAL) ?: return@withContext false
-            client.http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            client.http.newCall(Request.Builder().url(url).header(PlaybackPriority.BG_HEADER, "1").build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    // Ce titre précisément est refusé (inconnu, supprimé) : on l'abandonne au lieu de relancer toute la file.
+                    if (resp.code in 400..499 && resp.code != 401 && resp.code != 403 && resp.code != 408 && resp.code != 429) {
+                        part.delete()
+                        return@withContext false
+                    }
+                    throw IOException("HTTP ${resp.code}")
+                }
                 val type = resp.header("Content-Type").orEmpty()
                 if (type.contains("json") || type.startsWith("text")) {
                     client.refreshSession()
@@ -118,6 +154,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 ensureActive()
+                                PlaybackPriority.awaitClear() // une lecture se charge : on suspend la lecture du flux, la lecture a la priorité
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 out.write(buffer, 0, n)
@@ -144,7 +181,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     /** La pochette est facultative : son échec ne doit pas compter comme un échec du titre. */
-    private fun fetchCover(client: SynoClient, song: Song) {
+    private fun fetchCover(client: MusicSource, song: Song) {
         val file = OfflineStore.coverFile(song)
         if (file.exists() && file.length() > 0) return
         try {

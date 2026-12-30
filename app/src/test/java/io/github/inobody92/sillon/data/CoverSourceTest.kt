@@ -43,11 +43,11 @@ class CoverSourceTest {
     }
 
     /** Session de test : [client] est la session ouverte ; [restored] ce que rendrait une réouverture. */
-    private inner class TestAccess(var client: SynoClient?, var restored: () -> SynoClient? = { null }) : SessionAccess {
+    private inner class TestAccess(var client: MusicSource?, var restored: () -> MusicSource? = { null }) : SessionAccess {
         var restores = 0
         override fun current() = client
-        override fun restore(): SynoClient? { restores++; return restored().also { client = it } }
-        override fun renew(client: SynoClient) = runBlocking { client.refreshSession() }
+        override fun restore(): MusicSource? { restores++; return restored().also { client = it } }
+        override fun renew(client: MusicSource) = runBlocking { client.refreshSession() }
         override fun owner() = "nas|maxime"
     }
 
@@ -156,8 +156,8 @@ class CoverSourceTest {
         var lookups = 0
         val access = object : SessionAccess {
             override fun current(): SynoClient { lookups++; return client }
-            override fun restore(): SynoClient? = null
-            override fun renew(client: SynoClient) = Unit
+            override fun restore(): MusicSource? = null
+            override fun renew(client: MusicSource) = Unit
             override fun owner() = "nas|maxime"
         }
         val src = source(access)
@@ -169,6 +169,41 @@ class CoverSourceTest {
         now += 31_000
         assertNull(src.open(CoverRequest.Song("music_3", null)))
         assertEquals(2, lookups)
+    }
+
+    /** Serveur Subsonic : l'image si l'identifiant est connu et le jeton présent, sinon l'erreur « introuvable » (statut 200). */
+    private fun subsonicCovers(known: Set<String>) = object : okhttp3.mockwebserver.Dispatcher() {
+        override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+            val url = request.requestUrl!!
+            val ok = url.encodedPath == "/rest/getCoverArt" && url.queryParameter("id") in known && url.queryParameter("t") != null
+            val response = okhttp3.mockwebserver.MockResponse()
+            return if (ok) {
+                response.setHeader("Content-Type", "image/jpeg").setBody(okio.Buffer().write(jpeg))
+            } else {
+                response.setHeader("Content-Type", "application/xml").setBody("<subsonic-response status=\"failed\"/>")
+            }
+        }
+    }
+
+    @Test fun unServeurSubsonicDonneSesPochettesParIdentifiant() {
+        val sub = MockWebServer().apply { dispatcher = subsonicCovers(setOf("tr-1", "al-ab-12")); start() }
+        try {
+            val src = source(TestAccess(SubsonicClient(sub.url("/").toString(), "maxime", "secret")))
+            assertArrayEquals(jpeg, src.open(CoverRequest.Song("tr-1", null))!!.readBytes())
+            assertArrayEquals(jpeg, src.open(CoverRequest.Album("13", "Indochine", null, "ab-12"))!!.readBytes())
+            // Album sans identifiant, ou pochette inconnue : rien, et aucune reconnexion.
+            assertNull(src.open(CoverRequest.Album("13", "Indochine", null)))
+            assertNull(src.open(CoverRequest.Song("tr-2", null)))
+            assertEquals(3, sub.requestCount)
+        } finally {
+            sub.shutdown()
+        }
+    }
+
+    @Test fun lIdentifiantDAlbumEstLuEtVerifie() {
+        val base = mapOf("name" to "13", "artist" to "Indochine")
+        assertEquals(CoverRequest.Album("13", "Indochine", null, "ab-12"), CoverRequest.parse("album", (base + ("aid" to "ab-12"))::get))
+        assertNull(CoverRequest.parse("album", (base + ("aid" to "../x"))::get))
     }
 
     @Test fun lesDemandesHostilesSontRefusees() {

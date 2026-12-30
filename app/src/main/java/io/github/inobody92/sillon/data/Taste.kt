@@ -50,8 +50,10 @@ object TasteTuning {
     const val MAX_PER_ARTIST = 3
 }
 
+private val COMBINING_MARKS = Regex("\\p{M}+")
+
 internal fun normalizeKey(text: String): String =
-    Normalizer.normalize(text.trim(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+    Normalizer.normalize(text.trim(), Normalizer.Form.NFD).replace(COMBINING_MARKS, "").lowercase()
 
 /** Clé d'artiste d'un titre : l'artiste de l'album (les invités n'éparpillent pas les notes), sinon l'artiste du titre. */
 fun artistKey(song: Song): String = normalizeKey(song.albumArtist.ifBlank { song.artist })

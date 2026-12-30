@@ -26,9 +26,12 @@ sealed class CoverRequest {
         override val identity get() = "song:$id"
     }
 
-    /** [artist] est l'artiste affiché de l'album ([Album.displayArtist]), comme pour `getcover`. */
-    data class Album(val name: String, val artist: String, override val offlineKey: String?) : CoverRequest() {
-        override val identity get() = "album:$name\u0000$artist"
+    /**
+     * [artist] est l'artiste affiché de l'album ([Album.displayArtist]), comme pour `getcover`. [id] est l'identifiant
+     * de l'album chez le serveur : vide pour Audio Station, nécessaire à un serveur Subsonic.
+     */
+    data class Album(val name: String, val artist: String, override val offlineKey: String?, val id: String = "") : CoverRequest() {
+        override val identity get() = "album:$name\u0000$artist" + if (id.isEmpty()) "" else "\u0000$id"
     }
 
     companion object {
@@ -37,9 +40,11 @@ sealed class CoverRequest {
         const val PARAM_ID = "id"
         const val PARAM_NAME = "name"
         const val PARAM_ARTIST = "artist"
+        const val PARAM_ALBUM_ID = "aid"
         const val PARAM_KEY = "k"
 
-        private val SONG_ID = Regex("^[A-Za-z0-9_]{1,64}$")
+        /** Identifiants d'Audio Station (`music_123`) et des serveurs Subsonic (`tr-123`, UUID…). */
+        private val SERVER_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
         private const val MAX_TEXT = 512
 
         /**
@@ -50,11 +55,13 @@ sealed class CoverRequest {
         fun parse(path: String?, param: (String) -> String?): CoverRequest? {
             val key = param(PARAM_KEY)
             return when (path) {
-                PATH_SONG -> param(PARAM_ID)?.takeIf { SONG_ID.matches(it) }?.let { Song(it, key) }
+                PATH_SONG -> param(PARAM_ID)?.takeIf { SERVER_ID.matches(it) }?.let { Song(it, key) }
                 PATH_ALBUM -> {
                     val name = param(PARAM_NAME)?.takeIf { it.isNotBlank() && it.length <= MAX_TEXT } ?: return null
                     val artist = param(PARAM_ARTIST).orEmpty().takeIf { it.length <= MAX_TEXT } ?: return null
-                    Album(name, artist, key)
+                    val id = param(PARAM_ALBUM_ID).orEmpty()
+                    if (id.isNotEmpty() && !SERVER_ID.matches(id)) return null
+                    Album(name, artist, key, id)
                 }
                 else -> null
             }
@@ -65,13 +72,16 @@ sealed class CoverRequest {
 /** Accès à la session du NAS, remplaçable dans les tests. */
 interface SessionAccess {
     /** Session déjà ouverte, sans attendre. */
-    fun current(): SynoClient?
+    fun current(): MusicSource?
 
     /** Rouvre la session depuis les identifiants enregistrés. Bloquant ; null si impossible. */
-    fun restore(): SynoClient?
+    fun restore(): MusicSource?
 
-    /** Renouvelle le sid de [client] (nouveau login). Bloquant ; lève une exception en cas d'échec. */
-    fun renew(client: SynoClient)
+    /** Identifiant de session courant de [client], ou null si son serveur n'a pas de session (Subsonic). */
+    fun sidOf(client: MusicSource): String? = (client as? SynoClient)?.sid
+
+    /** Renouvelle la session de [client] (nouveau login). Bloquant ; lève une exception en cas d'échec. */
+    fun renew(client: MusicSource)
 
     /** Adresse + compte de la session enregistrée, sans réseau : sépare les caches de deux NAS ou comptes. */
     fun owner(): String
@@ -107,7 +117,9 @@ class SessionGate(
         }
     }
 
-    fun client(): SynoClient? {
+    fun sidOf(client: MusicSource): String? = access.sidOf(client)
+
+    fun client(): MusicSource? {
         access.current()?.let { return it }
         return guarded {
             access.current() ?: if (inBackoff()) null else access.restore().also { failedAt = if (it == null) clock() else null }
@@ -115,9 +127,9 @@ class SessionGate(
     }
 
     /** Appelé quand le NAS a refusé [staleSid]. Si un autre fil a déjà renouvelé la session, on la réutilise. */
-    fun renew(client: SynoClient, staleSid: String?): SynoClient? = guarded {
+    fun renew(client: MusicSource, staleSid: String?): MusicSource? = guarded {
         when {
-            client.sid != staleSid -> client
+            access.sidOf(client) != staleSid -> client
             inBackoff() -> null
             else -> try {
                 access.renew(client)
@@ -133,7 +145,7 @@ class SessionGate(
 
 /**
  * Trouve le fichier d'une pochette : d'abord celle téléchargée pour l'écoute hors-ligne, puis le cache disque,
- * enfin le NAS (le sid est ajouté ici, il ne sort jamais de l'application). Rien d'Android ici : testable sur
+ * enfin le NAS (le sid ou le jeton Subsonic est ajouté ici, il ne sort jamais de l'application). Rien d'Android ici : testable sur
  * l'ordinateur.
  */
 class CoverSource(
@@ -186,7 +198,7 @@ class CoverSource(
 
     private fun fetch(request: CoverRequest, name: String): File? {
         val client = gate.client() ?: return null
-        val sid = client.sid
+        val sid = gate.sidOf(client)
         return when (val first = download(client, request, name)) {
             is Outcome.Image -> first.file
             Outcome.SessionExpired -> {
@@ -203,10 +215,10 @@ class CoverSource(
         object Failed : Outcome()
     }
 
-    private fun download(client: SynoClient, request: CoverRequest, name: String): Outcome {
+    private fun download(client: MusicSource, request: CoverRequest, name: String): Outcome {
         val url = when (request) {
             is CoverRequest.Song -> client.songCoverUrl(request.id, withSid = true)
-            is CoverRequest.Album -> client.coverUrl(Album(request.name, request.artist, "", 0), withSid = true)
+            is CoverRequest.Album -> client.coverUrl(Album(request.name, request.artist, "", 0, request.id), withSid = true)
         } ?: return Outcome.Failed
         val call = client.http.newCall(Request.Builder().url(url).build())
         call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
@@ -271,8 +283,11 @@ class CoverSource(
 
 /** La vraie session de l'application : [SessionHolder] et les identifiants enregistrés. */
 class AppSessionAccess(private val context: android.content.Context) : SessionAccess {
-    override fun current(): SynoClient? = SessionHolder.client
-    override fun restore(): SynoClient? = SessionHolder.restore(context)
-    override fun renew(client: SynoClient) = runBlocking { client.refreshSession() }
-    override fun owner(): String = SecureStore(context).let { it.lastUrl() + "|" + it.lastAccount() }
+    override fun current(): MusicSource? = SessionHolder.client
+    override fun restore(): MusicSource? = SessionHolder.restore(context)
+    override fun renew(client: MusicSource) = runBlocking { client.refreshSession() }
+    override fun owner(): String = SecureStore(context).let {
+        if (it.backend() == Backend.SUBSONIC) "subsonic|" + it.lastSubsonicUrl() + "|" + it.lastSubsonicAccount()
+        else it.lastUrl() + "|" + it.lastAccount()
+    }
 }

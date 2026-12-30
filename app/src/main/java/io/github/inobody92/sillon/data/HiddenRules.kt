@@ -40,8 +40,9 @@ fun albumRule(album: Album, now: Long = System.currentTimeMillis(), on: Boolean 
 /** Vrai si une règle active vise ce titre (par son artiste ou son album). */
 fun matchesRule(rules: Collection<HideRule>, artist: String, albumArtist: String, album: String): Boolean {
     if (rules.isEmpty()) return false
-    val artistKey = normalizeKey(albumArtist.ifBlank { artist })
-    val albumKey = albumKey(album, albumArtist.ifBlank { artist })
+    val owner = albumArtist.ifBlank { artist }
+    val artistKey = normalizeKey(owner)
+    val albumKey = normalizeKey(album) + "|" + artistKey
     return rules.any { it.on && ((it.kind == RuleKind.ARTIST && it.key == artistKey) || (it.kind == RuleKind.ALBUM && it.key == albumKey)) }
 }
 

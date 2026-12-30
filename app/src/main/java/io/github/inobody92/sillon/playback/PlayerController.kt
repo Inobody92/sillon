@@ -11,9 +11,28 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import io.github.inobody92.sillon.data.Album
+import io.github.inobody92.sillon.data.AppSettings
+import io.github.inobody92.sillon.data.CachedSongs
+import io.github.inobody92.sillon.data.LibraryIndex
+import io.github.inobody92.sillon.data.PlayHistory
+import io.github.inobody92.sillon.data.SongWeigher
+import io.github.inobody92.sillon.data.TasteStore
+import io.github.inobody92.sillon.data.artistName
+import io.github.inobody92.sillon.data.artistNameKey
+import io.github.inobody92.sillon.data.relatedArtistNames
+import io.github.inobody92.sillon.data.relatedBoost
+import io.github.inobody92.sillon.data.neighborsInHistory
+import io.github.inobody92.sillon.data.offlineSongs
+import io.github.inobody92.sillon.data.similarSongs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.inobody92.sillon.data.Hidden
+import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +55,8 @@ data class PlayerUi(
     val artist: String = "",
     val album: String = "",
     val albumArtist: String = "",
+    /** Identifiant de l'album chez le serveur (vide si le serveur n'en a pas besoin). */
+    val albumId: String = "",
     val artwork: String? = null,
     val isPlaying: Boolean = false,
     val durationMs: Long = 0,
@@ -47,6 +68,7 @@ data class PlayerUi(
 class PlayerController(context: Context) {
 
     private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
 
@@ -81,12 +103,18 @@ class PlayerController(context: Context) {
         )
     }
 
+    /** Bonus des [candidates] dont l'artiste est proche de celui de [seed] selon Deezer ; vide si Deezer ne répond pas. */
+    private suspend fun relatedBoostFor(seed: Song, candidates: List<Song>): Map<String, Double> =
+        relatedBoost(candidates, relatedArtistNames(appContext, artistName(seed)))
+
     /** Titres à mettre en file : sans les masqués, sauf quand on en ajoute un seul à la main. */
     private fun queueable(songs: List<Song>): List<Song> = if (songs.size == 1) songs else Hidden.visible(songs)
 
-    private fun itemsFor(songs: List<Song>, album: Album?): List<MediaItem> {
+    private fun itemsFor(client: MusicSource?, songs: List<Song>, album: Album?): List<MediaItem> {
         // Le fournisseur de pochettes prend d'abord la pochette téléchargée : elle s'affiche aussi sans réseau.
-        val albumArtwork = album?.let { CoverUris.album(appContext, it) }
+        // Album que le serveur ne sait pas désigner (Subsonic, identifiant inconnu) : la pochette de chaque titre.
+        val albumArtwork = album?.takeIf { client == null || client.coverUrl(it, withSid = false) != null }
+            ?.let { CoverUris.album(appContext, it) }
         return songs.map { song ->
             MediaItems.song(song, album, albumArtwork ?: CoverUris.song(appContext, song))
         }
@@ -96,7 +124,7 @@ class PlayerController(context: Context) {
      * Lance la lecture de [songs] à partir de l'index [startIndex].
      * Si [album] est fourni, sa pochette sert pour tous les morceaux ; sinon, celle de chaque morceau.
      */
-    fun play(client: SynoClient?, songs: List<Song>, startIndex: Int, album: Album? = null, keepStart: Boolean = true) {
+    fun play(client: MusicSource?, songs: List<Song>, startIndex: Int, album: Album? = null, keepStart: Boolean = true) {
         if (songs.isEmpty()) return
         // Les titres masqués ne sont pas mis en file. Le titre touché à la main fait exception (demande explicite),
         // sauf pour « tout lire » / « aléatoire » ([keepStart] faux) où personne n'a choisi de titre précis.
@@ -104,17 +132,57 @@ class PlayerController(context: Context) {
         val kept = songs.filterIndexed { i, s -> (keepStart && i == start) || !Hidden.isHiddenSong(s) }
         if (kept.isEmpty()) return
         val keptStart = if (keepStart) (0 until start).count { !Hidden.isHiddenSong(songs[it]) } else 0
-        val items = itemsFor(kept, album)
+        // Dès le toucher : la lecture a la priorité sur tout le reste, avant même que le lecteur ne signale son chargement.
+        io.github.inobody92.sillon.data.PlaybackPriority.begin("lancement demandé")
+        val items = itemsFor(client, kept, album)
         withController {
             it.setMediaItems(items, keptStart.coerceIn(items.indices), 0L)
             it.prepare()
             it.play()
         }
+        if (kept.size == 1 && album == null && AppSettings.similarAfterSingle.value) continueWithSimilar(client, kept[0])
+    }
+
+    /**
+     * Un titre lancé seul : on lui enchaîne des titres proches de la bibliothèque (genre, époque, goût), ou, sans le NAS,
+     * parmi ce qui est sur le téléphone. N'ajoute rien si la file a changé entre-temps (un autre choix prime).
+     */
+    private fun continueWithSimilar(client: MusicSource?, seed: Song) {
+        scope.launch {
+            try {
+                TasteStore.init(appContext)
+                val pool = if (client == null) {
+                    offlineSongs(OfflineStore.state.value.songs.values.map { it.song }, CachedSongs.songs.value)
+                } else {
+                    LibraryIndex.allSongs()
+                }
+                val candidates = Hidden.visible(pool)
+                if (candidates.isEmpty()) return@launch
+                val weigher = SongWeigher(appContext, PlayHistory.recent(appContext, 3))
+                // Artistes proches selon Deezer (seulement avec le NAS, donc du réseau).
+                val boost = if (client != null) relatedBoostFor(seed, candidates) else emptyMap()
+                val picked = similarSongs(
+                    seed, candidates,
+                    neighbors = neighborsInHistory(PlayHistory.recentOrdered(appContext, 3000), seed.id),
+                    boost = boost,
+                    taste = weigher::weight,
+                )
+                if (picked.isEmpty()) return@launch
+                val items = itemsFor(client, picked, null)
+                withContext(Dispatchers.Main) {
+                    withController {
+                        if (it.mediaItemCount == 1 && it.currentMediaItem?.mediaId == seed.id) it.addMediaItems(items)
+                    }
+                }
+            } catch (_: Exception) {
+                // Pas de suite proposée : le titre se joue seul, comme avant.
+            }
+        }
     }
 
     /** Insère [songs] juste après le morceau en cours (ou lance la lecture si la file est vide). */
-    fun playNext(client: SynoClient?, songs: List<Song>, album: Album? = null) {
-        val items = itemsFor(queueable(songs), album)
+    fun playNext(client: MusicSource?, songs: List<Song>, album: Album? = null) {
+        val items = itemsFor(client, queueable(songs), album)
         if (items.isEmpty()) return
         withController {
             if (it.mediaItemCount == 0) {
@@ -128,8 +196,8 @@ class PlayerController(context: Context) {
     }
 
     /** Ajoute [songs] en fin de file (ou lance la lecture si la file est vide). */
-    fun addToQueue(client: SynoClient?, songs: List<Song>, album: Album? = null) {
-        val items = itemsFor(queueable(songs), album)
+    fun addToQueue(client: MusicSource?, songs: List<Song>, album: Album? = null) {
+        val items = itemsFor(client, queueable(songs), album)
         if (items.isEmpty()) return
         withController {
             if (it.mediaItemCount == 0) {
@@ -146,10 +214,19 @@ class PlayerController(context: Context) {
      * Démarre une radio : le service fabrique la première série de titres et la prolonge tout seul
      * (voir PlaybackService). On lui envoie seulement l'identifiant de l'humeur.
      */
-    fun playRadio(mood: io.github.inobody92.sillon.data.Mood) = withController {
-        it.setMediaItem(MediaItem.Builder().setMediaId("radio:${mood.id}").build())
+    fun playRadio(mood: io.github.inobody92.sillon.data.Mood) = playRadioId(mood.id)
+
+    /** Radio par identifiant : une humeur (« energy »), une radio de l'utilisateur (« custom:… ») ou d'un artiste (« seed:… »). */
+    fun playRadioId(radioId: String) = withController {
+        it.setMediaItem(MediaItem.Builder().setMediaId("radio:$radioId").build())
         it.prepare()
         it.play()
+    }
+
+    /** Arrête la lecture et vide la file : le mini-lecteur disparaît (balayage vers la droite). */
+    fun stopAndClear() = withController {
+        it.stop()
+        it.clearMediaItems()
     }
 
     fun skipTo(index: Int) = withController {
@@ -240,6 +317,7 @@ class PlayerController(context: Context) {
             artist = md.artist?.toString().orEmpty(),
             album = md.albumTitle?.toString().orEmpty(),
             albumArtist = md.albumArtist?.toString().orEmpty(),
+            albumId = md.extras?.getString(MediaItems.EXTRA_ALBUM_ID).orEmpty(),
             artwork = md.artworkUri?.toString(),
             isPlaying = p.isPlaying,
             durationMs = p.duration.takeIf { it > 0 } ?: md.durationMs ?: 0L,

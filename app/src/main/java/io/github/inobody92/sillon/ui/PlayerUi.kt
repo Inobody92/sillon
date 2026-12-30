@@ -1,9 +1,9 @@
 package io.github.inobody92.sillon.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +47,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.foundation.background
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.common.Player
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -75,7 +90,7 @@ import io.github.inobody92.sillon.data.AppSettings
 import io.github.inobody92.sillon.data.PlayerVisual
 import io.github.inobody92.sillon.data.Album
 import io.github.inobody92.sillon.data.Hidden
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,6 +107,29 @@ private fun rememberPosition(player: PlayerController, active: Boolean): Long {
     return position
 }
 
+/**
+ * Le mini-lecteur qui se déplie quand une lecture démarre et se replie en douceur quand elle s'arrête (balayage compris).
+ * Il garde le dernier titre affiché le temps de l'animation de sortie.
+ */
+@Composable
+fun AnimatedMiniPlayer(
+    ui: PlayerUi,
+    player: PlayerController,
+    imageLoader: ImageLoader,
+    onOpen: () -> Unit,
+) {
+    var last by remember { mutableStateOf(ui) }
+    if (ui.hasItem) last = ui
+    AnimatedVisibility(
+        visible = ui.hasItem,
+        enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(220)) + fadeOut(tween(160)),
+    ) {
+        MiniPlayer(last, player, imageLoader, onOpen)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(
     ui: PlayerUi,
@@ -101,7 +139,39 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val position = rememberPosition(player, active = ui.isPlaying)
-    Column(modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    // Balayage vers la droite : ferme le lecteur (arrête la lecture et vide la file), comme YouTube mobile.
+    val dismiss = rememberSwipeToDismissBoxState(
+        positionalThreshold = { width -> width * 0.35f },   // un balayage franc suffit, pas besoin d'aller à mi-écran
+        confirmValueChange = { target ->
+            if (target == SwipeToDismissBoxValue.StartToEnd) {
+                player.stopAndClear()
+                true
+            } else {
+                false
+            }
+        },
+    )
+    SwipeToDismissBox(
+        state = dismiss,
+        modifier = modifier,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {},
+    ) {
+    // Sans fond propre : il glisse sur la même surface que la barre de navigation, sans bande de couleur différente, et
+    // s'estompe en avançant.
+    // L'estompage suit le décalage réel (`progress` vaut 1 au repos : la barre resterait fantôme).
+    var barWidth by remember { mutableFloatStateOf(1f) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .onSizeChanged { barWidth = it.width.toFloat().coerceAtLeast(1f) }
+            .graphicsLayer {
+                val offset = runCatching { dismiss.requireOffset() }.getOrDefault(0f)
+                alpha = 1f - 0.85f * (offset / barWidth).coerceIn(0f, 1f)
+            }
+            .clickable(onClick = onOpen),
+    ) {
         LinearProgressIndicator(
             progress = { if (ui.durationMs > 0) (position.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f },
             modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -137,6 +207,7 @@ fun MiniPlayer(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -144,7 +215,7 @@ fun NowPlayingScreen(
     ui: PlayerUi,
     player: PlayerController,
     imageLoader: ImageLoader,
-    client: SynoClient?,
+    client: MusicSource?,
     sleep: SleepState,
     onSetSleep: (mode: String, minutes: Int) -> Unit,
     onClose: () -> Unit,
@@ -157,7 +228,7 @@ fun NowPlayingScreen(
     onOpenArtist: ((String) -> Unit)? = null,
 ) {
     val openAlbum: (() -> Unit)? = onOpenAlbum?.takeIf { ui.album.isNotBlank() }?.let { open ->
-        { open(Album(ui.album, ui.albumArtist, ui.artist, 0)) }
+        { open(Album(ui.album, ui.albumArtist, ui.artist, 0, ui.albumId)) }
     }
     val artistName = ui.artist.ifBlank { ui.albumArtist }
     val openArtist: (() -> Unit)? = onOpenArtist?.takeIf { artistName.isNotBlank() }?.let { open -> { open(artistName) } }
@@ -166,7 +237,7 @@ fun NowPlayingScreen(
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscape = rememberWindowShape().sideBySide
     val visual by AppSettings.playerVisual.collectAsStateWithLifecycle()
 
     // Les morceaux de l'écran sont définis une fois et assemblés en portrait (une colonne) ou en paysage (deux colonnes).
@@ -178,6 +249,7 @@ fun NowPlayingScreen(
             // Affiche l'icône du mode suivant : platine, égaliseur, pochette, puis retour à la platine.
             val next = PlayerVisual.entries[(visual.ordinal + 1) % PlayerVisual.entries.size]
             Row {
+                CastButton()
                 IconButton(onClick = onOpenEqualizer) {
                     Icon(Icons.Filled.Tune, contentDescription = "Égaliseur et préréglages")
                 }
@@ -209,6 +281,7 @@ fun NowPlayingScreen(
                 onTogglePlay = player::togglePlay,
                 onCoverClick = openAlbum,
                 modifier = modifier,
+                onSwipeDown = onClose,
             )
         } else {
             CoverImage(
@@ -254,7 +327,7 @@ fun NowPlayingScreen(
                     HideRulesMenu(
                         expanded = menu,
                         onDismiss = { menu = false },
-                        album = Album(ui.album, ui.albumArtist, ui.artist, 0),
+                        album = Album(ui.album, ui.albumArtist, ui.artist, 0, ui.albumId),
                         artistName = ui.albumArtist.ifBlank { ui.artist },
                         extraItems = {
                             androidx.compose.material3.DropdownMenuItem(
@@ -356,15 +429,27 @@ fun NowPlayingScreen(
         }
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    // Glisser vers le bas n'importe où (le vinyle gère le sien) réduit l'écran, comme la flèche en haut.
+    Surface(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            var total = 0f
+            detectVerticalDragGestures(
+                onDragStart = { total = 0f },
+                onVerticalDrag = { _, dy -> total += dy },
+                onDragEnd = { if (total > 96.dp.toPx()) onClose() },
+            )
+        },
+    ) {
         if (landscape) {
-            // Paysage : le visuel carré prend toute la hauteur à gauche, les commandes s'empilent à droite.
+            // Côte à côte : le visuel carré à gauche (la plus grande taille qui tient dans sa moitié), les commandes à droite.
             Row(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
             ) {
-                Box(Modifier.fillMaxHeight().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                    visualBlock(Modifier.fillMaxSize())
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(minOf(maxWidth, maxHeight)), contentAlignment = Alignment.Center) {
+                        visualBlock(Modifier.fillMaxSize())
+                    }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                     topBar()
@@ -375,22 +460,27 @@ fun NowPlayingScreen(
                 }
             }
         } else {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                topBar()
-                Spacer(Modifier.weight(0.5f))
-                visualBlock(Modifier)
-                Spacer(Modifier.height(24.dp))
-                titleBlock()
-                Spacer(Modifier.weight(0.4f))
-                seekBlock()
-                Spacer(Modifier.weight(0.6f))
-                transportBlock()
-                Spacer(Modifier.weight(0.5f))
-                optionsBlock()
-                Spacer(Modifier.weight(0.4f))
+            // Empilé : les commandes gardent toujours leur taille (même avec un titre sur 2 lignes ou une fenêtre peu haute) ;
+            // le visuel prend ce qu'il reste, en carré. La colonne est centrée et plafonnée en largeur sur les fenêtres larges.
+            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier.fillMaxHeight().widthIn(max = 560.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    topBar()
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(minOf(maxWidth, maxHeight)), contentAlignment = Alignment.Center) {
+                            visualBlock(Modifier.fillMaxSize())
+                        }
+                    }
+                    titleBlock()
+                    Spacer(Modifier.height(12.dp))
+                    seekBlock()
+                    Spacer(Modifier.height(8.dp))
+                    transportBlock()
+                    Spacer(Modifier.height(8.dp))
+                    optionsBlock()
+                }
             }
         }
     }
@@ -409,7 +499,7 @@ fun NowPlayingScreen(
 
 /** Cinq étoiles pour noter le titre en cours ; toucher l'étoile déjà active retire la note. */
 @Composable
-private fun RatingRow(client: SynoClient, mediaId: String) {
+private fun RatingRow(client: MusicSource, mediaId: String) {
     var rating by remember(mediaId) { mutableIntStateOf(0) }
     var known by remember(mediaId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

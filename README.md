@@ -28,10 +28,17 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
 - Le titre en cours est marqué par des barres d'égaliseur animées dans les albums et les playlists ; dans le lecteur,
   toucher la pochette ouvre l'album et toucher le nom de l'artiste ouvre sa discographie
 - Qualité audio Wi-Fi / mobile, si le NAS sait convertir en MP3
-- Ajout de musique depuis l'application (facultatif) : recherche d'une chanson ou d'un artiste, envoi vers la
-  bibliothèque, suivi de l'avancement, notification à la fin de chaque téléchargement et bouton **Réessayer** en cas
-  d'échec (avec la raison donnée par le serveur), via ton propre serveur de téléchargement (contrat décrit dans
+- Ajout de musique depuis la recherche (facultatif) : quand un titre, un album ou un artiste n'est pas dans la
+  bibliothèque, la recherche le propose en dessous des résultats, avec un bouton de téléchargement (ou colle un lien de
+  vidéo ou de playlist). Suivi de l'avancement, « Réessayer » en cas d'échec et notification à la fin de chaque
+  téléchargement, via ton propre serveur de téléchargement (contrat décrit dans
   [`docs/DOWNLOAD_SERVER.md`](docs/DOWNLOAD_SERVER.md)). Invisible tant qu'aucune adresse n'est saisie dans les réglages
+- Import de playlist Deezer : la recherche propose aussi des playlists Deezer (ou colle le lien d'une playlist). L'appli
+  compare ses titres à ta bibliothèque, télécharge ceux qui manquent, puis crée la playlist dans Audio Station quand ils
+  sont arrivés (300 titres au plus ; si certains restent introuvables, elle est créée avec les autres)
+- Partage depuis Shazam : après avoir identifié un morceau dans l'appli Shazam, « Partager » vers Sillon ouvre la recherche sur
+  ce titre (bibliothèque, puis « Pas dans ta bibliothèque : télécharge-le »). Marche avec tout texte « Titre - Artiste » ;
+  un lien seul (Spotify, YouTube…) ne donne pas le morceau et n'est pas reconnu
 - Deux widgets d'écran d'accueil (Réglages → Widget) : un grand 4×2 avec pochette, titre, artiste et boutons précédent /
   lecture / suivant (il s'adapte aussi en bandeau ou en format haut), et un petit carré 2×2 avec la pochette en plein cadre
   et une barre de commandes flottante. Toucher le fond ramène sur l'écran de lecture
@@ -59,17 +66,44 @@ application neuve, écrite en Kotlin avec Jetpack Compose et Media3.
   d'artistes et les couleurs choisies sont enregistrées dans `/home/.sillon/profil.json` (dossier personnel de
   l'utilisateur, via File Station) : un nouveau téléphone ou une réinstallation reprennent où tu en étais
 
+**Découvertes du jour** (avec le serveur de téléchargement)
+- Chaque jour, 5 suggestions sur l'Accueil, à télécharger d'un geste (rien n'est téléchargé sans ton accord) : les
+  **sorties récentes** de tes artistes préférés, des **artistes proches**, et deux **pépites** peu connues (artistes
+  proches des tiens mais à moins de 100 000 fans, cherchés aussi à deux pas de tes favoris)
+- Calculées sur le téléphone à partir de tes goûts et de ta bibliothèque ; seuls les noms de tes artistes préférés
+  sont envoyés à Deezer (API publique) pour trouver des artistes proches. Écarté : ce que tu as déjà, ce que tu as
+  masqué, les rééditions, ce que tu as refusé (« Non merci ») ou qui a déjà été proposé récemment
+- Notification quotidienne facultative ; tout se règle dans Réglages → Découvertes
+
 **Thème**
 - Clair, sombre ou système ; couleurs du système (Material You, Android 12+) ; **couleurs personnalisées** :
   choix d'une couleur principale et d'une secondaire, les fonds en prennent la teinte et les contrastes de lecture
   sont garantis pour toute couleur
 
 **Hors-ligne**
-- Albums, playlists et titres likés téléchargeables (Wi-Fi uniquement par défaut), lecture sans le NAS,
+- Albums, playlists, titres likés et **tous les titres d'un artiste** (bouton *Télécharger* de sa page, à côté de Lecture et
+  Aléatoire ; mise à jour depuis l'écran Téléchargés) téléchargeables (Wi-Fi uniquement par défaut), lecture sans le NAS,
   mise à jour automatique des playlists téléchargées, gestion de l'espace
+- Sans le NAS, trois onglets : **Téléchargés** (les collections), **Artistes** et **Albums** (tout ce qui est sur le téléphone, par
+  artiste puis par album, avec recherche et ascenseur de lettres), pour s'y retrouver quand on télécharge beaucoup
+
+**Parcourir**
+- Artistes et genres : **recherche** au fil de la frappe (accents et casse ignorés) et **ascenseur de lettres** à droite
+  (toucher ou glisser pour sauter à une lettre ; une lettre sans entrée mène à la suivante)
 
 **Android Auto**
 - Navigation (radio, albums, artistes, playlists) et lecture dans la voiture, avec le bouton « liker »
+
+**Diffusion**
+- Bouton *Diffuser* dans le lecteur : la file passe sur un **Chromecast** (Google Cast) du réseau, avec le titre et la position en
+  cours, puis revient sur le téléphone à l'arrêt. Pas d'AirPlay sur Android. Sans Google Play Services, le bouton n'apparaît pas
+
+**Écrans larges et écran de veille**
+- Mise en page selon la place disponible, pas selon l'orientation : sur l'écran intérieur d'un **pliable** (presque carré) ou une tablette,
+  la navigation passe sur le côté, le lecteur et l'égaliseur se mettent sur deux colonnes. Plier ou déplier n'interrompt pas la lecture
+- **Écran de veille** : *Réglages › Affichage › Économiseur d'écran › Sillon* — pendant la charge ou sur un dock, la platine tourne en
+  plein écran sur fond noir, avec le titre et l'artiste. Aucune commande (un toucher quitte), et le contenu dérive lentement pour ne pas
+  marquer un écran OLED
 
 **Connexion**
 - Adresse du NAS ou **ID QuickConnect**, double authentification (appareil de confiance mémorisé)
@@ -143,6 +177,9 @@ app/src/main/java/io/github/inobody92/sillon/
 - Le mot de passe est chiffré avec une clé non exportable du Keystore Android.
 - Les sauvegardes Android sont désactivées (`allowBackup=false`).
 - L'historique d'écoute reste sur le téléphone.
+- **Diffusion Chromecast** : le SDK Google Cast (Google Play Services) cherche les appareils sur ton réseau local. Il ne sert qu'à
+  la diffusion et n'est initialisé que si Play Services est présent ; Sillon n'envoie rien de plus à Google. Le Chromecast lit
+  lui-même l'adresse de streaming du NAS.
 
 ## Développement
 
@@ -183,6 +220,12 @@ Les applications déjà installées proposent alors la mise à jour au prochain 
 - **Qualité audio** : la conversion en MP3 dépend de la configuration d'Audio Station ; si le NAS ne l'annonce pas,
   les titres sont lus en qualité originale.
 - **Recherche vocale** dans Android Auto : non vérifiée.
+- **Diffusion Chromecast** : non testée sur un appareil réel. Le Chromecast doit pouvoir joindre le NAS et en accepter le certificat :
+  une adresse locale en HTTP, ou un domaine avec un certificat valide, fonctionne ; un certificat auto-signé (épinglé par l'appli) ou
+  une adresse QuickConnect, non. Pendant la diffusion, l'égaliseur du téléphone, le spectre, le widget et le préchargement sont
+  inactifs, et le minuteur « fin du titre » ne s'applique pas (celui par durée, oui).
+- **Mise en page sur pliable** : vérifiée sur l'émulateur Pixel 10 Pro Fold (écran intérieur), pas sur un Galaxy Fold réel. Écran de
+  veille : vérifié sur émulateur ; la rotation du disque et l'étiquette (pochette) n'ont pas été observées avec une vraie bibliothèque.
 - **Édition des tags** : pas encore, l'API correspondante du NAS n'est pas documentée.
 
 ## Licence

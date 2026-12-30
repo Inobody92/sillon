@@ -61,13 +61,13 @@ object LibraryIndex {
     }
 
     /** Vérifie que l'index est à jour (même nombre de titres, pas trop ancien) et le reconstruit sinon, en arrière-plan. */
-    fun ensure(client: SynoClient) {
+    fun ensure(client: MusicSource) {
         scope.launch {
             buildLock.withLock {
                 try {
                     val total = client.freshSongTotal()
                     val age = System.currentTimeMillis() - (file.takeIf { it.exists() }?.lastModified() ?: 0L)
-                    if (_state.value.ready && _state.value.size == total && age < MAX_AGE_MS) return@withLock
+                    if (_state.value.ready && _state.value.size == total && age < MAX_AGE_MS && !looksRenumbered(client)) return@withLock
                     build(client, total)
                 } catch (_: Exception) {
                     _state.value = _state.value.copy(building = false) // NAS injoignable : on garde l'index existant
@@ -76,7 +76,17 @@ object LibraryIndex {
         }
     }
 
-    private suspend fun build(client: SynoClient, total: Int) {
+    /**
+     * Le NAS a-t-il renuméroté ses titres (nouveau scan de la bibliothèque) ? Même nombre de titres, mais les premiers titres
+     * qu'il donne ne sont pas dans l'index : ses identifiants sont périmés (une playlist créée avec eux serait vide).
+     */
+    private suspend fun looksRenumbered(client: MusicSource): Boolean {
+        // Sans le dossier d'attente du bot, que l'index ignore : ses titres seraient pris pour des inconnus.
+        val sample = runCatching { client.libraryPage(0, 8) }.getOrDefault(emptyList()).filterNot { isTempDownloadAlbum(it.album) }
+        return sample.isNotEmpty() && engine.songsByIds(sample.map { it.id }).size < sample.size
+    }
+
+    private suspend fun build(client: MusicSource, total: Int) {
         _state.value = _state.value.copy(building = true)
         val songs = coroutineScope {
             val gate = Semaphore(3)
@@ -88,7 +98,9 @@ object LibraryIndex {
         save(songs)
     }
 
-    private fun publish(songs: List<Song>) {
+    private fun publish(all: List<Song>) {
+        // Rien de ce qui est dans le dossier d'attente du bot : ni recherche, ni mix, ni radio, ni découvertes.
+        val songs = all.filterNot { isTempDownloadAlbum(it.album) }
         engine = SearchEngine(songs)
         _state.value = IndexState(ready = true, building = false, size = songs.size)
     }
@@ -113,7 +125,7 @@ object LibraryIndex {
                     Song(
                         id = a.getString(0), title = a.getString(1), artist = a.getString(2), album = a.getString(3),
                         albumArtist = a.getString(4), track = a.getInt(5), disc = a.getInt(6), durationSec = a.getInt(7),
-                        ext = a.getString(8), genre = a.getString(9), year = a.getInt(10),
+                        ext = a.getString(8), genre = a.getString(9), year = a.getInt(10), albumId = a.optString(11), artistId = a.optString(12),
                     )
                 }
                 if (songs.isNotEmpty()) publish(songs)
@@ -129,7 +141,7 @@ object LibraryIndex {
             songs.forEach { s ->
                 arr.put(
                     JSONArray(
-                        listOf(s.id, s.title, s.artist, s.album, s.albumArtist, s.track, s.disc, s.durationSec, s.ext, s.genre, s.year),
+                        listOf(s.id, s.title, s.artist, s.album, s.albumArtist, s.track, s.disc, s.durationSec, s.ext, s.genre, s.year, s.albumId, s.artistId),
                     ),
                 )
             }

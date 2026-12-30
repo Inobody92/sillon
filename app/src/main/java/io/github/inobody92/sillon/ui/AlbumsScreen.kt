@@ -48,12 +48,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.ImageLoader
 import io.github.inobody92.sillon.data.Album
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumsScreen(
-    client: SynoClient,
+    client: MusicSource,
     imageLoader: ImageLoader,
     onOpenAlbum: (Album) -> Unit,
     title: String = "Albums",
@@ -64,7 +64,7 @@ fun AlbumsScreen(
     header: (@Composable () -> Unit)? = null,
 ) {
     val vm: AlbumsViewModel = viewModel(
-        key = "albums/${client.creds.url}/${client.creds.account}/$artist/$genre",
+        key = "albums/${client.sourceKey}/$artist/$genre",
         factory = viewModelFactory { initializer { AlbumsViewModel(client, artist, genre) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
@@ -132,7 +132,7 @@ fun AlbumsScreen(
 }
 
 @Composable
-private fun AlbumCard(album: Album, client: SynoClient, imageLoader: ImageLoader, onClick: () -> Unit) {
+private fun AlbumCard(album: Album, client: MusicSource, imageLoader: ImageLoader, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         CoverImage(
             url = client.coverUrl(album, withSid = true),

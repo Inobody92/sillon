@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,6 +34,13 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Radio
+import android.net.Uri
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
@@ -77,7 +82,7 @@ import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
 import kotlinx.coroutines.launch
 import io.github.inobody92.sillon.data.Album
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.playback.PlayerController
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -89,8 +94,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 private val AlbumSaver = Saver<Album?, List<Any>>(
-    save = { a -> if (a == null) emptyList() else listOf(a.name, a.albumArtist, a.artist, a.year) },
-    restore = { l -> if (l.size == 4) Album(l[0] as String, l[1] as String, l[2] as String, l[3] as Int) else null },
+    save = { a -> if (a == null) emptyList() else listOf(a.name, a.albumArtist, a.artist, a.year, a.id) },
+    restore = { l ->
+        // 4 éléments : état enregistré avant l'ajout de l'identifiant serveur.
+        if (l.size == 4 || l.size == 5) Album(l[0] as String, l[1] as String, l[2] as String, l[3] as Int, l.getOrNull(4) as? String ?: "") else null
+    },
 )
 
 private val PlaylistSaver = Saver<Playlist?, List<String>>(
@@ -99,7 +107,7 @@ private val PlaylistSaver = Saver<Playlist?, List<String>>(
 )
 
 @Composable
-fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout: () -> Unit) {
+fun LoggedInHost(client: MusicSource, playerViewModel: PlayerViewModel, onLogout: () -> Unit) {
     val context = LocalContext.current
     val imageLoader = rememberImageLoader(client)
     val player = playerViewModel.controller
@@ -117,8 +125,8 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
-    var showAddMusic by rememberSaveable { mutableStateOf(false) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
+    var showDeezerAccount by rememberSaveable { mutableStateOf(false) }
     val downloadServer by DownloadServerStore.config.collectAsStateWithLifecycle()
     var albumsGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var artist by rememberSaveable { mutableStateOf<String?>(null) }
@@ -126,7 +134,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     var addTarget by remember { mutableStateOf<List<String>?>(null) }
 
     val playlistsVm: PlaylistsViewModel = viewModel(
-        key = "playlists/${client.creds.url}/${client.creds.account}",
+        key = "playlists/${client.sourceKey}",
         factory = viewModelFactory { initializer { PlaylistsViewModel(client) } },
     )
     val snackbar = remember { SnackbarHostState() }
@@ -145,11 +153,18 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     }
 
     val browseVm: BrowseViewModel = viewModel(
-        key = "browse/${client.creds.url}/${client.creds.account}",
+        key = "browse/${client.sourceKey}",
         factory = viewModelFactory { initializer { BrowseViewModel(client) } },
     )
+    val downloadHub: DownloadHubViewModel? = downloadServer?.let { config ->
+        viewModel(
+            key = "download-hub-${config.hashCode()}",
+            factory = viewModelFactory { initializer { DownloadHubViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context), deezer = io.github.inobody92.sillon.data.DeezerSource(), imports = io.github.inobody92.sillon.data.PlaylistImports(context), accountCache = io.github.inobody92.sillon.data.FileAccountCache(context)) } },
+        )
+    }
+    LaunchedEffect(downloadHub) { downloadHub?.messages?.collect(showMessage) }
     val searchVm: SearchViewModel = viewModel(
-        key = "search/${client.creds.url}/${client.creds.account}",
+        key = "search/${client.sourceKey}",
         factory = viewModelFactory { initializer { SearchViewModel(client) } },
     )
 
@@ -162,22 +177,34 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         val ready = withTimeoutOrNull(5_000) { snapshotFlow { playerUi.hasItem }.first { it } }
         if (ready == true) {
             showSettings = false; showDownloads = false; showQueue = false
-            showEqualizer = false; showAddMusic = false; showProgress = false
+            showEqualizer = false; showProgress = false; showDeezerAccount = false
             nowPlaying = true
         }
         OpenPlayerRequest.clear()
     }
 
+    // Texte partagé vers l'application (Shazam…) : on ferme ce qui est ouvert et on cherche ce morceau.
+    val sharedQuery by SharedTextRequest.query.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedQuery) {
+        val q = sharedQuery ?: return@LaunchedEffect
+        showSettings = false; showDownloads = false; showQueue = false
+        showEqualizer = false; showProgress = false; showTheme = false; showHidden = false; showTaste = false
+        nowPlaying = false; album = null; playlist = null; artist = null; genre = null
+        tab = 4
+        searchVm.onQueryChange(q)
+        SharedTextRequest.clear()
+    }
+
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
-    BackHandler(enabled = showAddMusic && !showProgress) { showAddMusic = false }
+    BackHandler(enabled = showDeezerAccount) { showDeezerAccount = false }
     BackHandler(enabled = showProgress) { showProgress = false }
     BackHandler(enabled = showTheme) { showTheme = false }
     BackHandler(enabled = showHidden) { showHidden = false }
     BackHandler(enabled = showTaste) { showTaste = false }
     BackHandler(enabled = showDownloads) { showDownloads = false }
-    BackHandler(enabled = showSettings && !showDownloads && !showEqualizer) { showSettings = false }
+    BackHandler(enabled = showSettings && !showDownloads && !showEqualizer && !showDeezerAccount) { showSettings = false }
     BackHandler(enabled = showQueue) { showQueue = false }
-    BackHandler(enabled = nowPlaying && !showQueue && !showSettings && !showDownloads && !showEqualizer) { nowPlaying = false }
+    BackHandler(enabled = nowPlaying && !showQueue && !showSettings && !showDownloads && !showEqualizer && !showDeezerAccount) { nowPlaying = false }
     BackHandler(enabled = !nowPlaying && album != null) { album = null }
     BackHandler(enabled = !nowPlaying && album == null && playlist != null) { playlist = null }
     BackHandler(enabled = !nowPlaying && album == null && playlist == null && artist != null) { artist = null }
@@ -209,6 +236,14 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
     // « Titres likés » : synchronisation avec le NAS à chaque connexion, et affichage des erreurs éventuelles.
     LaunchedEffect(client) { Likes.sync(client); io.github.inobody92.sillon.data.Hidden.sync(client) }
     LaunchedEffect(client) { io.github.inobody92.sillon.data.NasProfile.sync(client) }
+    LaunchedEffect(client) { io.github.inobody92.sillon.data.LogUploader.request(force = true) }   // journal de l'appli -> NAS
+    // Découvertes du jour : calculées à l'ouverture si ce n'est pas déjà fait, puis chaque jour en arrière-plan.
+    val discoveries by io.github.inobody92.sillon.data.DiscoveryStore.state.collectAsStateWithLifecycle()
+    val discoveryOn by AppSettings.discovery.collectAsStateWithLifecycle()
+    LaunchedEffect(downloadServer != null, discoveryOn) {
+        io.github.inobody92.sillon.data.DiscoveryScheduler.update(context)
+        io.github.inobody92.sillon.data.DiscoveryRunner.run(context)
+    }
     // Index de recherche : relu seulement si la bibliothèque a changé de taille ou s'il est ancien.
     LaunchedEffect(client) {
         LibraryIndex.ensure(client)
@@ -274,6 +309,18 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         }
     }
 
+    /** Télécharge (ou, si c'est déjà fait, supprime le téléchargement de) tous les titres d'un artiste. */
+    fun startArtistDownload(name: String) {
+        scope.launch {
+            try {
+                val count = Downloads.pinArtist(context, client, name)
+                showMessage("$count titre${if (count > 1) "s" else ""} · ${downloadStartMessage().replaceFirstChar { it.lowercase() }}")
+            } catch (e: Exception) {
+                showMessage(e.message ?: "Téléchargement impossible")
+            }
+        }
+    }
+
     /** Lance tous les titres d'un artiste (chargés à la demande). */
     fun playArtist(name: String, shuffle: Boolean) {
         scope.launch {
@@ -301,7 +348,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
         showMessage(if (count == 1) "1 titre $where" else "$count titres $where")
 
     Box(Modifier.fillMaxSize()) {
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val landscape = rememberWindowShape().sideBySide
         val destinations = listOf(
             Triple("Accueil", Icons.Filled.Home, 0),
             Triple("Albums", Icons.Filled.Album, 1),
@@ -310,7 +357,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             Triple("Recherche", Icons.Filled.Search, 4),
         )
         Row(Modifier.fillMaxSize()) {
-          // Paysage : la hauteur est comptée, la navigation passe sur le côté au lieu de la barre du bas.
+          // Paysage ou écran large (intérieur d'un pliable) : la navigation passe sur le côté au lieu de la barre du bas.
           if (landscape) {
             NavigationRail {
                 Spacer(Modifier.weight(1f))
@@ -377,9 +424,14 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             artist = name,
                             onBack = { artist = null },
                             header = {
-                                Row(
+                                val offline by OfflineStore.state.collectAsStateWithLifecycle()
+                                val pinned = offline.collection(OfflineStore.artistKey(name))
+                                var confirmRemove by remember { mutableStateOf(false) }
+                                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                androidx.compose.foundation.layout.FlowRow(
                                     Modifier.padding(bottom = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Button(onClick = { playArtist(name, shuffle = false) }) {
                                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -391,6 +443,30 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                                         Spacer(Modifier.width(8.dp))
                                         Text("Aléatoire")
                                     }
+                                    // Radio dans le style de l'artiste : ses titres et ceux d'artistes proches, sans fin.
+                                    OutlinedButton(onClick = { player.playRadioId("seed:${Uri.encode(name)}") }) {
+                                        Icon(Icons.Filled.Radio, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Radio")
+                                    }
+                                    OutlinedButton(onClick = { if (pinned != null) confirmRemove = true else startArtistDownload(name) }) {
+                                        Icon(if (pinned != null) Icons.Filled.DownloadDone else Icons.Filled.Download, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (pinned != null) "Téléchargé ${offline.downloadedCount(pinned)}/${pinned.songIds.size}" else "Télécharger")
+                                    }
+                                }
+                                if (confirmRemove) {
+                                    AlertDialog(
+                                        onDismissRequest = { confirmRemove = false },
+                                        title = { Text("Supprimer le téléchargement ?") },
+                                        text = { Text("Les titres de $name seront effacés de ce téléphone (ceux d'un album ou d'une playlist téléchargés par ailleurs sont conservés). Ils restent sur le NAS.") },
+                                        confirmButton = {
+                                            TextButton(onClick = { confirmRemove = false; Downloads.unpin(context, OfflineStore.artistKey(name)); showMessage("Téléchargement supprimé") }) {
+                                                Text("Supprimer", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        },
+                                        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler") } },
+                                    )
                                 }
                             },
                         )
@@ -409,7 +485,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                         val browse by browseVm.state.collectAsStateWithLifecycle()
                         val appContext = LocalContext.current.applicationContext as android.app.Application
                         val homeVm: HomeViewModel = viewModel(
-                            key = "home/${client.creds.url}/${client.creds.account}",
+                            key = "home/${client.sourceKey}",
                             factory = viewModelFactory { initializer { HomeViewModel(appContext, client) } },
                         )
                         HomeScreen(
@@ -419,8 +495,16 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                             libraryGenres = browse.genres.map { it.name },
                             onPlayMix = { songs -> player.play(client, songs, 0) },
                             onPlayRadio = { mood -> player.playRadio(mood) },
+                            onPlayRadioId = { id -> player.playRadioId(id) },
                             onOpenAlbum = { album = it },
-                            onOpenAddMusic = if (downloadServer != null) ({ showAddMusic = true }) else null,
+                            suggestions = if (downloadServer != null) discoveries.suggestions else emptyList(),
+                            discoveriesEnabled = downloadServer != null && discoveryOn,
+                            onDownloadSuggestion = { s, n -> scope.launch { showMessage(io.github.inobody92.sillon.data.DiscoveryActions.download(context, s, n)) } },
+                            onDismissSuggestion = { s -> io.github.inobody92.sillon.data.DiscoveryStore.dismiss(s) },
+                            onRefreshSuggestions = {
+                                showMessage("Recherche de nouvelles suggestions…")
+                                scope.launch { io.github.inobody92.sillon.data.DiscoveryRunner.run(context, force = true) }
+                            },
                             onSettings = { showSettings = true },
                         )
                     }
@@ -446,6 +530,9 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                     tab == 3 -> PlaylistsScreen(playlistsVm, onOpen = { playlist = it }, onMessage = showMessage)
                     else -> SearchScreen(
                         vm = searchVm,
+                        hub = downloadHub,
+                        onOpenProgress = { showProgress = true },
+                        pollQueue = !showProgress,
                         client = client,
                         imageLoader = imageLoader,
                         onOpenAlbum = { album = it },
@@ -467,9 +554,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             // Zone basse : mini-lecteur + navigation.
             Surface(tonalElevation = 3.dp) {
                 Column {
-                    if (playerUi.hasItem) {
-                        MiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
-                    }
+                    AnimatedMiniPlayer(playerUi, player, imageLoader, onOpen = { nowPlaying = true })
                     if (!landscape) NavigationBar {
                         destinations.forEach { (label, icon, index) ->
                             NavigationBarItem(
@@ -508,6 +593,7 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
                 client = client,
                 onClose = { showSettings = false },
                 onOpenDownloads = { showDownloads = true },
+                onOpenDeezerAccount = if (downloadHub != null) ({ showDeezerAccount = true }) else null,
                 onOpenTaste = { showTaste = true },
                 onOpenHidden = { showHidden = true },
                 onOpenTheme = { showTheme = true },
@@ -516,20 +602,8 @@ fun LoggedInHost(client: SynoClient, playerViewModel: PlayerViewModel, onLogout:
             )
         }
         if (showEqualizer) EqualizerScreen(onClose = { showEqualizer = false })
-        downloadServer?.takeIf { showAddMusic }?.let { config ->
-            val addMusicVm: AddMusicViewModel = viewModel(
-                key = "add-music-${config.hashCode()}",
-                factory = viewModelFactory { initializer { AddMusicViewModel(DownloadServerClient.create(config), client, onQueued = { n -> io.github.inobody92.sillon.data.DownloadWatch.watch(context.applicationContext, n) }, requests = io.github.inobody92.sillon.data.DownloadRequestLog(context)) } },
-            )
-            AddMusicScreen(
-                addMusicVm, imageLoader,
-                polling = !showProgress,
-                onOpenProgress = { showProgress = true },
-                onClose = { showAddMusic = false },
-                onMessage = showMessage,
-            )
-            if (showProgress) DownloadProgressScreen(addMusicVm, onClose = { showProgress = false })
-        }
+        if (showProgress && downloadHub != null) DownloadProgressScreen(downloadHub, onClose = { showProgress = false })
+        if (showDeezerAccount && downloadHub != null) DeezerAccountScreen(downloadHub, onClose = { showDeezerAccount = false })
         if (showTheme) ThemeScreen(onClose = { showTheme = false })
         if (showHidden) HiddenScreen(client = client, onClose = { showHidden = false })
         if (showTaste) TasteScreen(client = client, onClose = { showTaste = false })

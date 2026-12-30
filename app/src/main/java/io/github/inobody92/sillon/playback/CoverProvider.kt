@@ -36,6 +36,7 @@ object CoverUris {
             .appendPath(CoverRequest.PATH_ALBUM)
             .appendQueryParameter(CoverRequest.PARAM_NAME, album.name)
             .appendQueryParameter(CoverRequest.PARAM_ARTIST, album.displayArtist)
+        if (album.id.isNotEmpty()) builder.appendQueryParameter(CoverRequest.PARAM_ALBUM_ID, album.id)
         OfflineStore.coverKey(album)?.let { builder.appendQueryParameter(CoverRequest.PARAM_KEY, it) }
         return builder.build()
     }

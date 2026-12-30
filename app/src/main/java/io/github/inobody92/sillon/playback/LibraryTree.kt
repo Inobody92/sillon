@@ -5,7 +5,16 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import io.github.inobody92.sillon.data.Album
+import io.github.inobody92.sillon.data.CustomRadio
+import io.github.inobody92.sillon.data.CustomRadios
 import io.github.inobody92.sillon.data.DailyMix
+import io.github.inobody92.sillon.data.RadioSpec
+import io.github.inobody92.sillon.data.artistName
+import io.github.inobody92.sillon.data.artistNameKey
+import io.github.inobody92.sillon.data.filterForRadio
+import io.github.inobody92.sillon.data.relatedArtistNames
+import io.github.inobody92.sillon.data.relatedBoost
+import io.github.inobody92.sillon.data.topGenres
 import io.github.inobody92.sillon.data.Mood
 import io.github.inobody92.sillon.data.MoodStore
 import io.github.inobody92.sillon.data.ExposureStore
@@ -20,7 +29,7 @@ import io.github.inobody92.sillon.data.normalizeKey
 import io.github.inobody92.sillon.data.weightedSample
 import io.github.inobody92.sillon.data.SessionHolder
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -45,7 +54,7 @@ class LibraryTree(private val context: Context) {
 
     fun parentOf(songId: String): String? = parents[songId]
 
-    suspend fun client(): SynoClient? =
+    suspend fun client(): MusicSource? =
         SessionHolder.client ?: withContext(Dispatchers.IO) { SessionHolder.restore(context) }
 
     fun rootItem(): MediaItem = MediaItems.folder(ROOT, "Sillon")
@@ -54,10 +63,13 @@ class LibraryTree(private val context: Context) {
         mediaId == ROOT -> rootItem()
         mediaId == MIX -> mixItem()
         mediaId == RADIO -> MediaItems.folder(RADIO, "Radio", "Mix du jour et humeurs")
+        mediaId.startsWith("radio:custom:") -> CustomRadios.find(context, mediaId.removePrefix("radio:custom:"))?.let(::customRadioItem)
         mediaId.startsWith("radio:") -> Mood.entries.firstOrNull { it.id == mediaId.removePrefix("radio:") }?.let(::moodItem)
         mediaId == ALBUMS -> MediaItems.folder(ALBUMS, "Albums")
         mediaId == ARTISTS -> MediaItems.folder(ARTISTS, "Artistes")
         mediaId == PLAYLISTS -> MediaItems.folder(PLAYLISTS, "Playlists")
+        mediaId == SHUFFLE_ALL_PLAYLISTS -> shuffleAllItem()
+        mediaId.startsWith(SHUFFLE_PLAYLIST) -> shufflePlaylistItem(mediaId.removePrefix(SHUFFLE_PLAYLIST))
         mediaId.startsWith("album:") -> decodeAlbum(mediaId)?.let { albumItem(it) }
         else -> client()?.songsByIds(listOf(mediaId))?.firstOrNull()?.let { songItem(it, null) }
     }
@@ -72,13 +84,17 @@ class LibraryTree(private val context: Context) {
                 MediaItems.folder(ARTISTS, "Artistes"),
                 MediaItems.folder(PLAYLISTS, "Playlists"),
             )
-            parentId == RADIO -> listOf(mixItem()) + Mood.entries.map(::moodItem)
+            parentId == RADIO -> listOf(mixItem()) + Mood.entries.map(::moodItem) + CustomRadios.list(context).map(::customRadioItem)
             parentId == ALBUMS -> c.albums(page * size, size).map { albumItem(it) }
             parentId == ARTISTS -> c.artists(page * size, size).map {
                 MediaItems.folder("artist:${Uri.encode(it.name)}", it.name, type = MediaMetadata.MEDIA_TYPE_ARTIST)
             }
-            parentId == PLAYLISTS -> c.playlists().drop(page * size).take(size).map {
-                MediaItems.folder("playlist:${Uri.encode(it.id)}", it.name, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+            parentId == PLAYLISTS -> {
+                val lists = c.playlists().drop(page * size).take(size).map {
+                    MediaItems.folder("playlist:${Uri.encode(it.id)}", it.name, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                }
+                // Première page : un bouton qui lance toutes les playlists dans le désordre.
+                if (page == 0) listOf(shuffleAllItem()) + lists else lists
             }
             parentId.startsWith("artist:") ->
                 c.albums(page * size, size, artist = Uri.decode(parentId.removePrefix("artist:"))).map { albumItem(it) }
@@ -87,10 +103,17 @@ class LibraryTree(private val context: Context) {
                 c.songs(album).also { songs -> songs.forEach { parents[it.id] = parentId } }
                     .map { songItem(it, album, parentId) }
             }
-            parentId.startsWith("playlist:") ->
-                c.playlistSongs(Uri.decode(parentId.removePrefix("playlist:")))
+            parentId.startsWith("playlist:") -> {
+                val songs = c.playlistSongs(Uri.decode(parentId.removePrefix("playlist:")))
                     .also { songs -> songs.forEach { parents[it.id] = parentId } }
                     .map { songItem(it, null, parentId) }
+                // Un bouton « Lecture aléatoire » en tête de la playlist (voiture : un seul geste).
+                if (page == 0 && songs.isNotEmpty()) {
+                    listOf(shufflePlaylistItem(parentId.removePrefix("playlist:"))) + songs
+                } else {
+                    songs
+                }
+            }
             else -> emptyList()
         }
     }
@@ -107,32 +130,66 @@ class LibraryTree(private val context: Context) {
             }
             mediaId.startsWith("playlist:") ->
                 Hidden.visible(c.playlistSongs(Uri.decode(mediaId.removePrefix("playlist:")))).map { songItem(it, null, mediaId) }
+            mediaId == SHUFFLE_ALL_PLAYLISTS ->
+                c.playlists().flatMap { p ->
+                    Hidden.visible(c.playlistSongs(p.id)).map { songItem(it, null, "playlist:${Uri.encode(p.id)}") }
+                }.distinctBy { it.mediaId }.shuffled()
+            mediaId.startsWith(SHUFFLE_PLAYLIST) -> {
+                val id = mediaId.removePrefix(SHUFFLE_PLAYLIST)
+                Hidden.visible(c.playlistSongs(Uri.decode(id))).map { songItem(it, null, "playlist:$id") }.shuffled()
+            }
             mediaId.startsWith("artist:") ->
                 Hidden.visible(c.songsByArtist(Uri.decode(mediaId.removePrefix("artist:")))).map { songItem(it, null, mediaId) }
             else -> null
         }
     }
 
-    /** Une série de titres pour la radio [moodId], en évitant [exclude] et ce qu'on a écouté récemment. */
-    suspend fun radioBatch(moodId: String, count: Int, exclude: Set<String> = emptySet()): List<MediaItem> {
+    /** Ce que la radio [radioId] puise : une humeur, une radio de l'utilisateur (« custom:… ») ou d'un artiste (« seed:… »). */
+    private suspend fun radioSpec(radioId: String, libraryGenres: () -> List<String>): RadioSpec? = when {
+        radioId.startsWith("custom:") -> CustomRadios.find(context, radioId.removePrefix("custom:"))?.spec
+        radioId.startsWith("seed:") -> RadioSpec(artists = setOf(Uri.decode(radioId.removePrefix("seed:"))))
+        else -> Mood.entries.firstOrNull { it.id == radioId }?.let { RadioSpec(genres = MoodStore.genres(context, it, libraryGenres()).toSet()) }
+    }
+
+    /** Une série de titres pour la radio [radioId], en évitant [exclude] et ce qu'on a écouté récemment. */
+    suspend fun radioBatch(radioId: String, count: Int, exclude: Set<String> = emptySet()): List<MediaItem> {
         val c = client() ?: return emptyList()
-        val mood = Mood.entries.firstOrNull { it.id == moodId } ?: return emptyList()
-        val library = c.genres().map { it.name }
-        val genres = MoodStore.genres(context, mood, library)
+        val libraryGenres = c.genres().map { it.name }
+        val spec = radioSpec(radioId) { libraryGenres } ?: return emptyList()
         TasteStore.init(context)
         val weigher = SongWeigher(context, PlayHistory.recent(context, RADIO_RECENT_DAYS))
         val random = Random(System.nanoTime())
-        // Index prêt : on puise dans tous les titres des genres de l'humeur ; sinon un échantillon aléatoire du NAS.
-        // Aucun genre correspondant : la radio puise dans toute la bibliothèque plutôt que de rester muette.
-        val wanted = genres.map { normalizeKey(it) }.toSet()
-        val fromIndex = LibraryIndex.allSongs().filter { wanted.isEmpty() || normalizeKey(it.genre) in wanted }
-        val pool = Hidden.visible(fromIndex.ifEmpty { c.randomSongs(count * 6, genres.ifEmpty { null }, random) })
+        // Index prêt : on puise dans tous les titres qui respectent les genres et la période ; sinon un échantillon du NAS.
+        // Aucun critère : la radio puise dans toute la bibliothèque plutôt que de rester muette.
+        val all = Hidden.visible(LibraryIndex.allSongs())
+        val fromIndex = filterForRadio(all, spec)
+        var pool = fromIndex.ifEmpty {
+            Hidden.visible(c.randomSongs(count * 6, spec.genres.toList().ifEmpty { null }, random)).let { filterForRadio(it, spec) }
+        }
+        // Artistes de départ : la radio prend leurs titres et ceux d'artistes proches selon Deezer, mais pas le reste.
+        var boost = emptyMap<String, Double>()
+        val seedKeys = spec.artists.map(::artistNameKey).toSet()
+        if (seedKeys.isNotEmpty()) {
+            val related = spec.artists.take(3).flatMap { relatedArtistNames(context, it) }.distinct()
+            boost = relatedBoost(all, related)
+            val bySeed = all.filter { artistNameKey(artistName(it)) in seedKeys }
+            val restricted = (bySeed + all.filter { it.id in boost }).distinctBy { it.id }
+                .let { filterForRadio(it, spec.copy(genres = emptySet())) }
+            // Peu d'artistes proches dans la bibliothèque : on complète avec les genres principaux des artistes de départ.
+            pool = if (restricted.size >= count) restricted else
+                (restricted + filterForRadio(all, spec.copy(genres = topGenres(bySeed, 2)))).distinctBy { it.id }
+        }
+        val seedBoost = boost
         val chosen = weightedSample(
             pool.filter { it.id !in exclude }, count, random,
-            weight = weigher::weight, group = ::artistKey, maxPerGroup = TasteTuning.MAX_PER_ARTIST,
+            weight = { song ->
+                val own = if (artistNameKey(artistName(song)) in seedKeys) 3.0 else 1.0 + (seedBoost[song.id] ?: 0.0)
+                weigher.weight(song) * own
+            },
+            group = ::artistKey, maxPerGroup = TasteTuning.MAX_PER_ARTIST,
         )
         ExposureStore.record(context, chosen.map { it.id })
-        return chosen.map { songItem(it, null, radio = moodId) }
+        return chosen.map { songItem(it, null, radio = radioId) }
     }
 
     /** Recherche pour la voix et le champ de recherche de la voiture. */
@@ -185,22 +242,34 @@ class LibraryTree(private val context: Context) {
         )
     }
 
+    private fun shuffleAllItem(): MediaItem =
+        MediaItems.folder(SHUFFLE_ALL_PLAYLISTS, "Tout en aléatoire", "Toutes les playlists, dans le désordre", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+
+    private fun shufflePlaylistItem(encodedId: String): MediaItem =
+        MediaItems.folder("$SHUFFLE_PLAYLIST$encodedId", "Lecture aléatoire", "Cette playlist, dans le désordre", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+
     private fun mixItem(): MediaItem =
         MediaItems.folder(MIX, "Mix du jour", "Une sélection pour aujourd'hui", playable = true, type = MediaMetadata.MEDIA_TYPE_PLAYLIST)
+
+    private fun customRadioItem(radio: CustomRadio): MediaItem =
+        MediaItems.folder("radio:custom:${radio.id}", radio.name, radio.summary(), playable = true, type = MediaMetadata.MEDIA_TYPE_RADIO_STATION)
 
     private fun moodItem(mood: Mood): MediaItem =
         MediaItems.folder("radio:${mood.id}", mood.label, "Radio sans fin", playable = true, type = MediaMetadata.MEDIA_TYPE_RADIO_STATION)
 
-    private fun encodeAlbum(a: Album) = "album:${Uri.encode(a.albumArtist)}|${Uri.encode(a.name)}|${Uri.encode(a.artist)}|${a.year}"
+    private fun encodeAlbum(a: Album) =
+        "album:${Uri.encode(a.albumArtist)}|${Uri.encode(a.name)}|${Uri.encode(a.artist)}|${a.year}" +
+            if (a.id.isEmpty()) "" else "|${Uri.encode(a.id)}"
 
     private fun decodeAlbum(id: String): Album? {
         val parts = id.removePrefix("album:").split('|')
-        if (parts.size != 4) return null
+        if (parts.size != 4 && parts.size != 5) return null
         return Album(
             name = Uri.decode(parts[1]),
             albumArtist = Uri.decode(parts[0]),
             artist = Uri.decode(parts[2]),
             year = parts[3].toIntOrNull() ?: 0,
+            id = parts.getOrNull(4)?.let { Uri.decode(it) }.orEmpty(),
         )
     }
 
@@ -211,6 +280,8 @@ class LibraryTree(private val context: Context) {
         const val ALBUMS = "albums"
         const val ARTISTS = "artists"
         const val PLAYLISTS = "playlists"
+        const val SHUFFLE_ALL_PLAYLISTS = "shuffle:playlists"
+        const val SHUFFLE_PLAYLIST = "shuffle:playlist:"
 
         const val RADIO_START = 15
         const val RADIO_REFILL = 12

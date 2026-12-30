@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,7 +51,9 @@ import androidx.glance.unit.ColorProvider
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import io.github.inobody92.sillon.playback.MediaItems
 import io.github.inobody92.sillon.MainActivity
 import io.github.inobody92.sillon.R
 import io.github.inobody92.sillon.playback.PlaybackService
@@ -206,7 +209,14 @@ class PreviousAction : ActionCallback {
 
 class TogglePlayAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) =
-        WidgetCommands.run(context) { if (it.isPlaying) it.pause() else it.play() }
+        WidgetCommands.run(context) {
+            if (it.isPlaying) {
+                it.pause()
+            } else {
+                // Le service enchaîne sur le mix du jour si rien ne suit le titre en cours (sinon : simple reprise).
+                it.sendCustomCommand(SessionCommand(MediaItems.PLAY_OR_CONTINUE, Bundle.EMPTY), Bundle.EMPTY)
+            }
+        }
 }
 
 class NextAction : ActionCallback {

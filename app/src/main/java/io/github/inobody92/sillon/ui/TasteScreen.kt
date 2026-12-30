@@ -33,13 +33,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.inobody92.sillon.data.Affinity
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.TasteStore
 
 /** Ce que l'application a compris de tes goûts : moyenne des notes par artiste et par genre. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TasteScreen(client: SynoClient, onClose: () -> Unit) {
+fun TasteScreen(client: MusicSource, onClose: () -> Unit) {
     val state by TasteStore.state.collectAsStateWithLifecycle()
     var showGenres by rememberSaveable { mutableStateOf(false) }
     val profile = state.profile

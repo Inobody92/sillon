@@ -1,6 +1,7 @@
 package io.github.inobody92.sillon.data
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +63,13 @@ object OfflineStore {
     @Synchronized
     internal fun initForTest(dir: File) = setUp(dir)
 
+    /** Collection et titres débarrassés des titres que le NAS ne décrit plus ([isUnknown]). */
+    internal fun withoutUnknown(collection: OfflineCollection, collectionSongs: List<Song>): Pair<OfflineCollection, List<Song>> {
+        val unknownIds = collectionSongs.filter { it.isUnknown() }.mapTo(HashSet()) { it.id }
+        return collection.copy(songIds = collection.songIds.filter { it.isNotBlank() && it !in unknownIds }) to
+            collectionSongs.filterNot { it.isUnknown() }
+    }
+
     private fun setUp(dir: File) {
         root = dir.apply { mkdirs() }
         covers = File(root, "covers").apply { mkdirs() }
@@ -76,6 +84,9 @@ object OfflineStore {
     fun albumKey(album: Album) = "album:${album.albumArtist}|${album.name}"
 
     fun playlistKey(playlistId: String) = "playlist:$playlistId"
+
+    /** Tous les titres d'un artiste : une collection comme un album, identifiée par son nom. */
+    fun artistKey(artist: String) = "artist:$artist"
 
     // --- fichiers ---------------------------------------------------------------------
 
@@ -95,6 +106,9 @@ object OfflineStore {
         Integer.toHexString((song.album.ifBlank { song.id } + "|" + song.albumArtist).hashCode())
 
     fun coverFile(song: Song) = File(covers, "${coverKey(song)}.jpg")
+
+    /** Adresse de la pochette locale pour nos propres écrans, ou null si elle n'a pas été téléchargée. */
+    fun coverUri(song: Song): Uri? = coverFile(song).takeIf { it.exists() && it.length() > 0 }?.let(Uri::fromFile)
 
     /**
      * Clé de la pochette d'un album : la même que [coverKey] pour ses titres (même nom d'album, même artiste
@@ -136,8 +150,10 @@ object OfflineStore {
     /** Épingle une collection : les titres manquants passent en attente de téléchargement. */
     @Synchronized
     fun pin(collection: OfflineCollection, collectionSongs: List<Song>) {
-        collections[collection.id] = collection
-        collectionSongs.forEach { s -> if (s.id !in songs && s.id !in pending) pending[s.id] = s }
+        // Un titre que le NAS ne connaît plus ne se télécharge jamais : on ne l'épingle pas (il bloquerait la file).
+        val (clean, usable) = withoutUnknown(collection, collectionSongs)
+        collections[clean.id] = clean
+        usable.forEach { s -> if (s.id !in songs && s.id !in pending) pending[s.id] = s }
         // Resynchronisation : ce qui n'est plus dans la collection et n'est utilisé par aucune autre disparaît.
         cleanup()
         save()
@@ -229,6 +245,10 @@ object OfflineStore {
                     )
                 }
             }
+            // Des titres inconnus du NAS épinglés par une version précédente bloquaient la file : on les retire.
+            val ghostIds = pending.values.filter { it.isUnknown() }.mapTo(HashSet()) { it.id } + ""
+            ghostIds.forEach { pending.remove(it) }
+            collections.replaceAll { _, c -> c.copy(songIds = c.songIds.filter { it !in ghostIds }) }
             // Les titres d'une collection dont le fichier a disparu repartent en téléchargement.
             // (Leur fiche est reconstruite depuis l'index, jamais redemandée au NAS.)
         } catch (_: Exception) {
