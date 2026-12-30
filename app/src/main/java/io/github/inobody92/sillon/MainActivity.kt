@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
                             initialUrl = viewModel.lastUrl,
                             initialAccount = viewModel.lastAccount,
                             initialInsecure = viewModel.lastInsecure,
+                            savedPassword = viewModel.hasSavedPassword,
                             onLogin = viewModel::login,
                             onLoginSubsonic = viewModel::loginSubsonic,
                             initialBackend = viewModel.lastBackend,
