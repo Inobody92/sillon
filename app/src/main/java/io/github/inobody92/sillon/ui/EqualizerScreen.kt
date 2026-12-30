@@ -1,8 +1,6 @@
 package io.github.inobody92.sillon.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,7 +57,7 @@ fun EqualizerScreen(onClose: () -> Unit) {
                     }
                 },
             )
-            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val landscape = rememberWindowShape().sideBySide
 
             val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

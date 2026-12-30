@@ -40,7 +40,7 @@ import kotlinx.coroutines.delay
 /** Suivi en direct des téléchargements du serveur : avancement, morceau en cours, débit, temps restant, historique. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadProgressScreen(vm: AddMusicViewModel, onClose: () -> Unit) {
+fun DownloadProgressScreen(vm: DownloadHubViewModel, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Relecture toutes les 2 s tant que l'écran est visible (la file ne dépend que du serveur).

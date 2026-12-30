@@ -40,8 +40,18 @@ class ApiException(val code: Int, message: String) : Exception(message)
 
 class OtpRequiredException : Exception("Code OTP requis")
 
-data class Album(val name: String, val albumArtist: String, val artist: String, val year: Int) {
+/**
+ * Un album. Pour Sillon il se reconnaît à son nom, son artiste et son année : l'égalité ne regarde que ces quatre champs.
+ * [id] est l'identifiant que le serveur lui donne (vide si on ne l'a pas : Audio Station n'en a pas besoin, un serveur
+ * Subsonic oui) ; il sert à interroger le serveur et n'entre ni dans l'égalité ni dans les clés de cache.
+ */
+data class Album(val name: String, val albumArtist: String, val artist: String, val year: Int, val id: String = "") {
     val displayArtist: String get() = albumArtist.ifBlank { artist }
+
+    override fun equals(other: Any?): Boolean =
+        other is Album && name == other.name && albumArtist == other.albumArtist && artist == other.artist && year == other.year
+
+    override fun hashCode(): Int = ((name.hashCode() * 31 + albumArtist.hashCode()) * 31 + artist.hashCode()) * 31 + year
 }
 
 data class Song(
@@ -56,9 +66,32 @@ data class Song(
     val ext: String,
     val genre: String = "",
     val year: Int = 0,
+    /** Identifiants de l'album et de l'artiste chez le serveur, quand il en a besoin (vides sinon). */
+    val albumId: String = "",
+    val artistId: String = "",
 )
 
-data class Artist(val name: String)
+/**
+ * Entrée de playlist que le NAS ne sait pas décrire (titre supprimé, ou identifiant d'avant une renumérotation de la
+ * bibliothèque) : ni identifiant, ni titre, ni fichier. Elle ne peut pas être lue.
+ */
+fun Song.isUnknown(): Boolean = id.isBlank() || (title.isBlank() && ext.isBlank())
+
+/** Un artiste, reconnu à son nom ; [id] (identifiant chez le serveur, vide si inutile) n'entre pas dans l'égalité. */
+data class Artist(val name: String, val id: String = "") {
+    override fun equals(other: Any?): Boolean = other is Artist && name == other.name
+
+    override fun hashCode(): Int = name.hashCode()
+}
+
+/**
+ * Le bot de téléchargement travaille dans un dossier `.telechargement` de la bibliothèque. Audio Station le voit pendant
+ * les téléchargements et en fait un faux album (faute de tag d'album, il prend le nom du dossier) qui peut rester
+ * affiché après le rangement. Cet « album » ne doit apparaître nulle part : ses fichiers peuvent être incomplets.
+ */
+const val TEMP_DOWNLOAD_ALBUM = ".telechargement"
+
+fun isTempDownloadAlbum(name: String) = name.trim() == TEMP_DOWNLOAD_ALBUM
 
 data class Genre(val name: String)
 
@@ -69,7 +102,7 @@ data class Playlist(val id: String, val name: String) {
 /** Session active, partagée avec le service de lecture (qui vit hors de l'interface). */
 object SessionHolder {
     @Volatile
-    var client: SynoClient? = null
+    var client: MusicSource? = null
 
     /**
      * Rétablit la session depuis les identifiants enregistrés. Sert au service de lecture quand
@@ -77,27 +110,37 @@ object SessionHolder {
      * Bloquant : à appeler depuis un thread de chargement, jamais depuis le thread principal.
      */
     @Synchronized
-    fun restore(context: android.content.Context): SynoClient? {
+    fun restore(context: android.content.Context): MusicSource? {
         client?.let { return it }
         val store = SecureStore(context)
-        val creds = store.load() ?: return null
-        if (creds.insecure && creds.pinnedSha256 == null) return null
-        val restored = SynoClient(creds) { store.saveDeviceId(it) }
-        // Session mémorisée : on la reprend sans réseau ni nouvelle connexion (dans la voiture, la couverture est
-        // souvent mauvaise). Si elle a expiré, le premier appel refusé se reconnecte tout seul (voir [SynoClient.call]).
-        store.loadSession(sessionOwner(creds))?.let { snapshot ->
-            restored.adopt(snapshot)
-            client = restored
-            return restored
-        }
         return try {
-            kotlinx.coroutines.runBlocking { restored.connect() }
-            restored.snapshot()?.let { store.saveSession(sessionOwner(creds), it) }
+            val restored: MusicSource = if (store.backend() == Backend.SUBSONIC) {
+                val creds = store.loadSubsonic() ?: return null
+                SubsonicClient(creds.url, creds.account, creds.password).also { kotlinx.coroutines.runBlocking { it.connect() } }
+            } else {
+                restoreSyno(store) ?: return null
+            }
             client = restored
             restored
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun restoreSyno(store: SecureStore): SynoClient? {
+        val creds = store.load() ?: return null
+        if (creds.insecure && creds.pinnedSha256 == null) return null
+        val restored = SynoClient(creds) { store.saveDeviceId(it) }
+        // Session mémorisée : on la reprend sans réseau ni nouvelle connexion (dans la voiture, la couverture est
+        // souvent mauvaise). Si elle a expiré, le premier appel refusé se reconnecte tout seul (voir [SynoClient.call]).
+        val snapshot = store.loadSession(sessionOwner(creds))
+        if (snapshot != null) {
+            restored.adopt(snapshot)
+        } else {
+            kotlinx.coroutines.runBlocking { restored.connect() }
+            restored.snapshot()?.let { store.saveSession(sessionOwner(creds), it) }
+        }
+        return restored
     }
 }
 
@@ -109,9 +152,15 @@ class SynoClient(
     val creds: Credentials,
     /** Le NAS a remis un (nouvel) identifiant d'appareil de confiance : à enregistrer tout de suite. */
     private val onTrustedDevice: (String) -> Unit = {},
-) {
+) : MusicSource, UserFiles {
 
-    val http: OkHttpClient = buildHttp(creds)
+    override val http: OkHttpClient = buildHttp(creds)
+
+    override val files: UserFiles? get() = this
+
+    override val sourceKey: String get() = "${creds.url}|${creds.account}"
+
+    override val displayName: String get() = "${creds.account} · ${creds.url.removePrefix("https://")}"
 
     @Volatile
     private var apis: Map<String, ApiInfo> = emptyMap()
@@ -130,7 +179,7 @@ class SynoClient(
     var transcodeFormats: Set<String> = emptySet()
         private set
 
-    val canTranscodeMp3: Boolean get() = "mp3" in transcodeFormats
+    override val canTranscodeMp3: Boolean get() = "mp3" in transcodeFormats
 
     fun snapshot(): SessionSnapshot? {
         val current = sid ?: return null
@@ -148,9 +197,16 @@ class SynoClient(
     }
 
     suspend fun connect(otp: String? = null) = withContext(Dispatchers.IO) {
-        discover()
-        login(otp)
-        loadCapabilities()
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        try {
+            discover()
+            login(otp)
+            loadCapabilities()
+            AppLog.i("nas", "connexion réussie en ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+        } catch (e: Exception) {
+            AppLog.w("nas", "connexion échouée après ${android.os.SystemClock.elapsedRealtime() - t0} ms : ${e::class.simpleName}: ${e.message}")
+            throw e
+        }
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
@@ -181,14 +237,14 @@ class SynoClient(
         }
     }
 
-    suspend fun albums(
+    override suspend fun albums(
         offset: Int,
         limit: Int,
-        artist: String? = null,
-        genre: String? = null,
-        filter: String? = null,
-        sortBy: String? = null,
-        sortDirection: String? = null,
+        artist: String?,
+        genre: String?,
+        filter: String?,
+        sortBy: String?,
+        sortDirection: String?,
     ): List<Album> {
         val params = mutableMapOf("offset" to "$offset", "limit" to "$limit", "library" to "all")
         sortBy?.let { params["sort_by"] = it }
@@ -209,7 +265,7 @@ class SynoClient(
         }
     }
 
-    suspend fun artists(offset: Int, limit: Int, filter: String? = null): List<Artist> {
+    override suspend fun artists(offset: Int, limit: Int, filter: String?): List<Artist> {
         val params = mutableMapOf("offset" to "$offset", "limit" to "$limit", "library" to "all")
         filter?.let { params["filter"] = it }
         val data = call("SYNO.AudioStation.Artist", "list", params = params).getJSONObject("data")
@@ -218,7 +274,7 @@ class SynoClient(
             .filter { it.name.isNotBlank() }
     }
 
-    suspend fun genres(): List<Genre> {
+    override suspend fun genres(): List<Genre> {
         val data = call(
             "SYNO.AudioStation.Genre", "list",
             params = mapOf("offset" to "0", "limit" to "-1", "library" to "all"),
@@ -234,7 +290,7 @@ class SynoClient(
     private val totals = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** Nombre de titres de la bibliothèque (ou d'un genre). Mis en cache : la bibliothèque bouge peu. */
-    suspend fun songTotal(genre: String?): Int {
+    override suspend fun songTotal(genre: String?): Int {
         val key = genre.orEmpty()
         totals[key]?.let { return it }
         val params = mutableMapOf("offset" to "0", "limit" to "1", "library" to "all")
@@ -245,10 +301,10 @@ class SynoClient(
     }
 
     /** Une page de toute la bibliothèque (sert à construire l'index de recherche). */
-    suspend fun libraryPage(offset: Int, limit: Int): List<Song> = songsPage(null, offset, limit)
+    override suspend fun libraryPage(offset: Int, limit: Int): List<Song> = songsPage(null, offset, limit)
 
     /** Nombre de titres, relu auprès du NAS (le cache de [songTotal] ne sert qu'au tirage aléatoire). */
-    suspend fun freshSongTotal(): Int {
+    override suspend fun freshSongTotal(): Int {
         totals.remove("")
         return songTotal(null)
     }
@@ -257,7 +313,7 @@ class SynoClient(
      * Une page de la bibliothèque avec la note de chaque titre (0 = non noté). Sert au profil de goûts :
      * on ne demande ni la durée ni le format, seulement les tags et la note.
      */
-    suspend fun libraryRatingsPage(offset: Int, limit: Int): List<Pair<Song, Int>> {
+    override suspend fun libraryRatingsPage(offset: Int, limit: Int): List<Pair<Song, Int>> {
         val params = mapOf(
             "offset" to "$offset", "limit" to "$limit", "library" to "all",
             "additional" to "song_tag,song_rating",
@@ -289,7 +345,7 @@ class SynoClient(
      * en parallèle, pondérées par la taille de chaque genre. [random] rend le tirage reproductible
      * (même graine = même sélection tant que la bibliothèque ne change pas).
      */
-    suspend fun randomSongs(count: Int, genres: Collection<String>?, random: kotlin.random.Random): List<Song> =
+    override suspend fun randomSongs(count: Int, genres: Collection<String>?, random: kotlin.random.Random): List<Song> =
         kotlinx.coroutines.coroutineScope {
             val sources: List<String?> = if (genres.isNullOrEmpty()) listOf(null) else genres.toList()
             val sized = sources.map { g -> async { g to songTotal(g) } }
@@ -315,7 +371,7 @@ class SynoClient(
      * `Song.getinfo` ne renvoie qu'un titre même si on lui en passe plusieurs (vérifié sur DSM) :
      * on interroge donc chaque identifiant séparément, en parallèle.
      */
-    suspend fun songsByIds(ids: List<String>): List<Song> = coroutineScope {
+    override suspend fun songsByIds(ids: List<String>): List<Song> = coroutineScope {
         ids.map { id ->
             async {
                 runCatching {
@@ -332,7 +388,7 @@ class SynoClient(
     // --- notation ---------------------------------------------------------------------
 
     /** Note d'un titre (0 = non noté, 1 à 5 étoiles). */
-    suspend fun rating(songId: String): Int {
+    override suspend fun rating(songId: String): Int {
         val data = call(
             "SYNO.AudioStation.Song", "getinfo",
             params = mapOf("id" to songId, "library" to "all", "additional" to "song_rating"),
@@ -341,7 +397,7 @@ class SynoClient(
             ?.optJSONObject("additional")?.optJSONObject("song_rating")?.optInt("rating", 0) ?: 0
     }
 
-    suspend fun setRating(songId: String, rating: Int) {
+    override suspend fun setRating(songId: String, rating: Int) {
         call(
             "SYNO.AudioStation.Song", "setrating", version = 2,
             params = mapOf("id" to songId, "rating" to "${rating.coerceIn(0, 5)}"),
@@ -349,7 +405,7 @@ class SynoClient(
     }
 
     /** Titres dont le titre contient [query]. */
-    suspend fun searchSongs(query: String, limit: Int = 50): List<Song> {
+    override suspend fun searchSongs(query: String, limit: Int): List<Song> {
         val data = call(
             "SYNO.AudioStation.Song", "search",
             params = mapOf(
@@ -365,7 +421,7 @@ class SynoClient(
     }
 
     /** Tous les titres d'un artiste, rangés par album puis par piste. */
-    suspend fun songsByArtist(artist: String): List<Song> {
+    override suspend fun songsByArtist(artist: String): List<Song> {
         val data = call(
             "SYNO.AudioStation.Song", "list",
             params = mapOf(
@@ -381,7 +437,7 @@ class SynoClient(
             .sortedWith(compareBy({ it.album.lowercase() }, { it.disc }, { it.track }))
     }
 
-    suspend fun songs(album: Album): List<Song> {
+    override suspend fun songs(album: Album): List<Song> {
         val params = mutableMapOf(
             "offset" to "0",
             "limit" to "1000",
@@ -398,7 +454,7 @@ class SynoClient(
 
     // --- playlists -----------------------------------------------------------------------
 
-    suspend fun playlists(): List<Playlist> {
+    override suspend fun playlists(): List<Playlist> {
         val data = call(
             PLAYLIST, "list",
             params = mapOf("offset" to "0", "limit" to "-1", "library" to "all"),
@@ -412,7 +468,7 @@ class SynoClient(
             .sortedBy { it.name.lowercase() }
     }
 
-    suspend fun playlistSongs(id: String): List<Song> {
+    override suspend fun playlistSongs(id: String): List<Song> {
         val data = call(
             PLAYLIST, "getinfo",
             params = mapOf(
@@ -429,22 +485,22 @@ class SynoClient(
     }
 
     /** Crée une playlist personnelle, éventuellement pré-remplie. Renvoie son identifiant. */
-    suspend fun createPlaylist(name: String, songIds: List<String>): String =
+    override suspend fun createPlaylist(name: String, songIds: List<String>): String =
         call(
             PLAYLIST, "create",
             params = mapOf("name" to name, "library" to "personal", "songs" to joinIds(songIds)),
         ).getJSONObject("data").getString("id")
 
-    suspend fun renamePlaylist(id: String, newName: String) {
+    override suspend fun renamePlaylist(id: String, newName: String) {
         call(PLAYLIST, "rename", params = mapOf("id" to id, "new_name" to newName))
     }
 
-    suspend fun deletePlaylist(id: String) {
+    override suspend fun deletePlaylist(id: String) {
         call(PLAYLIST, "delete", params = mapOf("id" to id))
     }
 
     /** Ajoute des morceaux en fin de playlist. */
-    suspend fun addToPlaylist(id: String, songIds: List<String>) {
+    override suspend fun addToPlaylist(id: String, songIds: List<String>) {
         if (songIds.isEmpty()) return
         // Le NAS ne renvoie `songs_total` que si on demande aussi `songs` (vérifié sur DSM).
         val additional = call(
@@ -463,12 +519,12 @@ class SynoClient(
     }
 
     /** Retire le morceau à la position [index]. */
-    suspend fun removeFromPlaylist(id: String, index: Int) {
+    override suspend fun removeFromPlaylist(id: String, index: Int) {
         updateSongs(id, offset = index, limit = 1, songIds = emptyList())
     }
 
     /** Réécrit toute la playlist dans l'ordre donné. */
-    suspend fun reorderPlaylist(id: String, orderedIds: List<String>) {
+    override suspend fun reorderPlaylist(id: String, orderedIds: List<String>) {
         updateSongs(id, offset = 0, limit = orderedIds.size, songIds = orderedIds)
     }
 
@@ -511,7 +567,7 @@ class SynoClient(
     }
 
     /** Pochette d'un morceau (utile hors contexte d'album, par exemple dans une playlist). */
-    fun songCoverUrl(songId: String, withSid: Boolean): String? {
+    override fun songCoverUrl(songId: String, withSid: Boolean): String? {
         val info = apis["SYNO.AudioStation.Cover"] ?: return null
         val builder = webapiUrl(info.path).newBuilder()
             .addQueryParameter("api", "SYNO.AudioStation.Cover")
@@ -523,13 +579,15 @@ class SynoClient(
     }
 
     /** Se reconnecte avec les identifiants de la session (sid expiré). */
-    suspend fun refreshSession() = withContext(Dispatchers.IO) { login(null) }
+    override suspend fun refreshSession() {
+        withContext(Dispatchers.IO) { login(null) }
+    }
 
     /**
      * URL de lecture d'un morceau, avec le sid courant. En qualité « originale » le fichier est servi tel quel ;
      * sinon le NAS le convertit en MP3 au débit demandé.
      */
-    fun streamUrl(songId: String, ext: String, quality: AudioQuality = AudioQuality.ORIGINAL): String? {
+    override fun streamUrl(songId: String, ext: String, quality: AudioQuality): String? {
         val info = apis["SYNO.AudioStation.Stream"] ?: return null
         val builder = webapiUrl(info.path).newBuilder()
             .addQueryParameter("api", "SYNO.AudioStation.Stream")
@@ -549,7 +607,7 @@ class SynoClient(
     }
 
     /** URL de pochette. Le sid est ajouté à part pour ne pas polluer la clé de cache d'image. */
-    fun coverUrl(album: Album, withSid: Boolean): String? {
+    override fun coverUrl(album: Album, withSid: Boolean): String? {
         val info = apis["SYNO.AudioStation.Cover"] ?: return null
         val builder = webapiUrl(info.path).newBuilder()
             .addQueryParameter("api", "SYNO.AudioStation.Cover")
@@ -595,7 +653,7 @@ class SynoClient(
     }
 
     /** Écrit [data] dans [dir]/[name] sur le NAS (dossiers créés au besoin, fichier remplacé s'il existe). */
-    suspend fun nasFileWrite(dir: String, name: String, data: ByteArray) = withContext(Dispatchers.IO) {
+    override suspend fun nasFileWrite(dir: String, name: String, data: ByteArray) = withContext(Dispatchers.IO) {
         val info = apis["SYNO.FileStation.Upload"] ?: throw ApiException(-1, "File Station absent du NAS")
         // Corps multipart écrit à la main, tel que le fait curl : OkHttp ajoute un Content-Length dans chaque partie,
         // ce que l'envoi de DSM ne comprend pas (401 après dix secondes d'attente).
@@ -627,7 +685,7 @@ class SynoClient(
     }
 
     /** Contenu de [path] sur le NAS, ou null si le fichier n'existe pas. */
-    suspend fun nasFileRead(path: String): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun nasFileRead(path: String): ByteArray? = withContext(Dispatchers.IO) {
         val info = apis["SYNO.FileStation.Download"] ?: throw ApiException(-1, "File Station absent du NAS")
         fun attempt(session: String): ByteArray? {
             val url = webapiUrl(info.path).newBuilder()
@@ -656,6 +714,28 @@ class SynoClient(
             null -> bytes
             FILE_NOT_FOUND -> null
             else -> throw ApiException(err, "Lecture sur le NAS refusée (code $err)")
+        }
+    }
+
+    /**
+     * Le NAS répond-il, et vite ? Une requête minuscule et sans authentification, coupée au bout de [timeoutMs] : sert à
+     * repérer un réseau trop faible pour qu'on attende le NAS. Toute réponse HTTP compte (même une erreur), et un souci de
+     * certificat aussi : ce n'est pas une panne de réseau.
+     */
+    override suspend fun reachable(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
+        val url = webapiUrl("query.cgi").newBuilder()
+            .addQueryParameter("api", "SYNO.API.Info")
+            .addQueryParameter("method", "query")
+            .addQueryParameter("version", "1")
+            .addQueryParameter("query", "SYNO.API.Auth")
+            .build()
+        val probe = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        try {
+            probe.newCall(Request.Builder().url(url).build()).execute().use { true }
+        } catch (_: javax.net.ssl.SSLException) {
+            true
+        } catch (_: IOException) {
+            false
         }
     }
 
@@ -770,8 +850,13 @@ class SynoClient(
 
         /** Clé de cache stable pour une URL : on retire le sid, qui change à chaque connexion. */
         fun stableKey(url: String): String =
-            runCatching { url.toHttpUrl().newBuilder().removeAllQueryParameters("_sid").build().toString() }
-                .getOrDefault(url) // adresse locale (file://) : déjà stable
+            runCatching {
+                val parsed = url.toHttpUrl()
+                val builder = parsed.newBuilder().removeAllQueryParameters("_sid")
+                // Subsonic : le jeton et le sel accompagnent chaque URL et ne servent pas à identifier l'image.
+                if ("/rest/" in parsed.encodedPath) listOf("u", "t", "s", "v", "c", "f").forEach { builder.removeAllQueryParameters(it) }
+                builder.build().toString()
+            }.getOrDefault(url) // adresse locale (file://) : déjà stable
 
         /** Accepte https://hôte[:port] ou hôte[:port] ; refuse le HTTP clair. */
         fun normalizeUrl(input: String): String {
@@ -786,6 +871,8 @@ class SynoClient(
             val builder = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
+                .eventListenerFactory(AppLog.http)
+                .addInterceptor(PlaybackPriority.interceptor)
             if (creds.insecure) {
                 // NAS à certificat auto-signé : on n'accepte QUE le certificat dont l'empreinte a été confirmée.
                 // Sans empreinte (réglage hérité d'une ancienne version), la validation normale s'applique et échoue.

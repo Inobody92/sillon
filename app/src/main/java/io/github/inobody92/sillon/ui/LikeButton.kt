@@ -13,14 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.inobody92.sillon.data.Likes
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 
 /**
  * Cœur « Titres likés ». Hors connexion on ne peut pas modifier la playlist : le cœur s'affiche alors seulement
  * si le titre est liké, sans être cliquable.
  */
 @Composable
-fun LikeButton(songId: String, client: SynoClient?, modifier: Modifier = Modifier) {
+fun LikeButton(songId: String, client: MusicSource?, modifier: Modifier = Modifier) {
     val likes by Likes.state.collectAsStateWithLifecycle()
     val liked = songId in likes.ids
     if (client == null) {

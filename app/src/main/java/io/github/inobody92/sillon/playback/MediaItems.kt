@@ -13,9 +13,13 @@ object MediaItems {
     const val SCHEME = "sillon"
     const val EXTRA_PARENT = "sillon.parent"
     const val EXTRA_RADIO = "sillon.radio"
+    const val EXTRA_ALBUM_ID = "sillon.albumId"
+    const val EXTRA_ARTIST_ID = "sillon.artistId"
 
     // Minuteur de sommeil (commande de session et état publié dans les extras de la session)
     const val EXTRA_SLEEP_MODE = "sillon.sleep.mode"
+    /** Commande de session : lire, et si rien ne suit le titre en cours, enchaîner sur le mix du jour (widget). */
+    const val PLAY_OR_CONTINUE = "sillon.PLAY_OR_CONTINUE"
     const val EXTRA_SLEEP_END = "sillon.sleep.end"
     const val EXTRA_SLEEP_MINUTES = "sillon.sleep.minutes"
     const val SLEEP_TIME = "time"
@@ -39,6 +43,8 @@ object MediaItems {
         val extras = Bundle().apply {
             parentId?.let { putString(EXTRA_PARENT, it) }
             radio?.let { putString(EXTRA_RADIO, it) }
+            song.albumId.ifEmpty { album?.id.orEmpty() }.takeIf { it.isNotEmpty() }?.let { putString(EXTRA_ALBUM_ID, it) }
+            song.artistId.takeIf { it.isNotEmpty() }?.let { putString(EXTRA_ARTIST_ID, it) }
         }
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title)
@@ -65,7 +71,7 @@ object MediaItems {
      * Pochette d'un titre : celle téléchargée si elle existe (marche hors connexion), sinon celle du NAS,
      * sinon rien. Les adresses du NAS contiennent le sid courant.
      */
-    fun artwork(client: io.github.inobody92.sillon.data.SynoClient?, song: Song): Uri? =
+    fun artwork(client: io.github.inobody92.sillon.data.MusicSource?, song: Song): Uri? =
         io.github.inobody92.sillon.data.OfflineStore.coverUri(song)
             ?: client?.songCoverUrl(song.id, withSid = true)?.let(Uri::parse)
 

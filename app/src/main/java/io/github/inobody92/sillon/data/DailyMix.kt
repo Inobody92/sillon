@@ -1,6 +1,8 @@
 package io.github.inobody92.sillon.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.time.LocalDate
 import kotlin.random.Random
@@ -19,18 +21,22 @@ object DailyMix {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("sillon_mix", Context.MODE_PRIVATE)
 
-    suspend fun get(context: Context, client: SynoClient, regenerate: Boolean = false): List<Song> {
+    suspend fun get(context: Context, client: MusicSource, regenerate: Boolean = false): List<Song> = withContext(Dispatchers.Default) {
+        val t0 = android.os.SystemClock.elapsedRealtime()
         TasteStore.init(context) // charge aussi les titres masqués
         val prefs = prefs(context)
         val today = LocalDate.now().toString()
-        val owner = client.creds.url + "|" + client.creds.account
+        val owner = client.sourceKey
 
         if (!regenerate && prefs.getString("owner", null) == owner && prefs.getString("date", null) == today) {
             val saved = prefs.getString("songs", null)
             if (saved != null) {
                 // Un titre masqué depuis la génération du mix en est retiré.
                 val songs = Hidden.visible(runCatching { songsFromJson(JSONArray(saved)) }.getOrDefault(emptyList()))
-                if (songs.isNotEmpty()) return songs
+                if (songs.isNotEmpty()) {
+                    AppLog.i("mix", "relu depuis la mémoire : ${songs.size} titres en ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+                    return@withContext songs
+                }
             }
         }
 
@@ -41,6 +47,7 @@ object DailyMix {
         val random = Random(seed)
         // Toute la bibliothèque est candidate quand l'index est prêt ; sinon un échantillon aléatoire du NAS.
         val library = LibraryIndex.allSongs()
+        if (library.isEmpty()) AppLog.w("mix", "index de la bibliothèque pas prêt : tirage depuis le NAS")
         val candidates = Hidden.visible(library.ifEmpty { client.randomSongs(SIZE * 6, null, random) })
         val chosen = weightedSample(
             candidates, SIZE, random,
@@ -57,6 +64,7 @@ object DailyMix {
                 .remove("ids")
                 .apply()
         }
-        return chosen
+        AppLog.i("mix", "tiré : ${chosen.size} titres sur ${candidates.size} candidats en ${android.os.SystemClock.elapsedRealtime() - t0} ms (régénéré=$regenerate)")
+        chosen
     }
 }

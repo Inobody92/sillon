@@ -55,6 +55,25 @@ class OfflineStoreTest {
         assertEquals(listOf(a), OfflineStore.state.value.downloadedSongs(OfflineStore.state.value.collection("c1")!!))
     }
 
+    @Test fun supprimerUnArtisteGardeLesTitresDUnAlbumTelechargeParAilleurs() {
+        val a = song("a", "Album 1")
+        val b = song("b", "Album 2")
+        OfflineStore.pin(OfflineCollection(OfflineStore.artistKey("Artiste"), "artist", "Artiste", "Artiste", listOf("a", "b")), listOf(a, b))
+        OfflineStore.pin(collection("album:Artiste|Album 1", a), listOf(a))
+        download(a)
+        download(b)
+        assertEquals(2, OfflineStore.state.value.downloadedSongs(OfflineStore.state.value.collection(OfflineStore.artistKey("Artiste"))!!).size)
+        OfflineStore.unpin(OfflineStore.artistKey("Artiste"))
+        assertNotNull(OfflineStore.file("a")) // l'album en a encore besoin
+        assertNull(OfflineStore.file("b")) // plus personne
+        assertFalse(OfflineStore.state.value.isPinned(OfflineStore.artistKey("Artiste")))
+    }
+
+    @Test fun laCleDUnArtisteNeSeConfondPasAvecCelleDUnAlbumOuDUnePlaylist() {
+        assertEquals("artist:Nirvana", OfflineStore.artistKey("Nirvana"))
+        assertFalse(OfflineStore.artistKey("x") == OfflineStore.playlistKey("x"))
+    }
+
     @Test fun unTitrePartageEntreDeuxCollectionsSurvitALaSuppressionDeLUne() {
         val a = song("a")
         val b = song("b")
@@ -118,5 +137,41 @@ class OfflineStoreTest {
         val a = song("a", album = "X"); val b = song("b", album = "X"); val c = song("c", album = "Y")
         assertEquals(OfflineStore.coverKey(a), OfflineStore.coverKey(b))
         assertTrue(OfflineStore.coverKey(a) != OfflineStore.coverKey(c))
+    }
+
+    // Titres que le NAS ne décrit plus (identifiant vide, ni titre ni fichier) : ils bloquaient la file hors ligne.
+    private fun ghost(id: String) = Song(id, "", "", "", "", 0, 1, 0, "")
+
+    @Test fun epinglerIgnoreLesTitresInconnusDuNas() {
+        val a = song("a")
+        val g1 = ghost("music_9")
+        val g2 = ghost("")
+        OfflineStore.pin(OfflineCollection("playlist:p", "playlist", "P", "Playlist", listOf("a", "music_9", "")), listOf(a, g1, g2))
+        assertEquals(1, OfflineStore.state.value.pendingCount)
+        assertEquals(a, OfflineStore.nextPending())
+        assertEquals(listOf("a"), OfflineStore.state.value.collection("playlist:p")?.songIds)
+    }
+
+    @Test fun unEtatEnregistreAvecDesTitresInconnusEstNettoyeAuChargement() {
+        val a = song("a")
+        val g = ghost("music_9")
+        // Écrit tel qu'une version précédente l'aurait fait : les titres inconnus en attente et dans la collection.
+        File(dir, "index.json").writeText(
+            org.json.JSONObject()
+                .put("songs", org.json.JSONArray())
+                .put("pending", listOf(g, a).toJsonArray())
+                .put(
+                    "collections",
+                    org.json.JSONArray().put(
+                        org.json.JSONObject().put("id", "playlist:p").put("type", "playlist").put("name", "P").put("subtitle", "Playlist")
+                            .put("songIds", org.json.JSONArray(listOf("music_9", "a"))),
+                    ),
+                )
+                .toString(),
+        )
+        OfflineStore.initForTest(dir)
+        assertEquals(1, OfflineStore.state.value.pendingCount)
+        assertEquals("a", OfflineStore.nextPending()?.id)
+        assertEquals(listOf("a"), OfflineStore.state.value.collection("playlist:p")?.songIds)
     }
 }

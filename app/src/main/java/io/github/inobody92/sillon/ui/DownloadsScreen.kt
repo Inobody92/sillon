@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,7 +55,7 @@ import io.github.inobody92.sillon.data.OfflineCollection
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.Playlist
 import io.github.inobody92.sillon.data.Song
-import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.MusicSource
 import kotlinx.coroutines.launch
 
 fun formatBytes(bytes: Long): String = when {
@@ -71,7 +72,7 @@ fun formatBytes(bytes: Long): String = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
-    client: SynoClient?,
+    client: MusicSource?,
     onClose: (() -> Unit)?,
     onRetry: (() -> Unit)?,
     onPlay: (songs: List<Song>, startIndex: Int) -> Unit,
@@ -121,7 +122,7 @@ fun DownloadsScreen(
                                 )
                             }
                             Text(
-                                "Seuls les titres téléchargés sont disponibles.",
+                                "Seuls les titres téléchargés ou déjà en cache sont disponibles.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                             )
@@ -157,11 +158,16 @@ fun DownloadsScreen(
                         val songs = state.downloadedSongs(c)
                         if (songs.isEmpty()) onMessage("Rien de téléchargé pour l'instant") else onPlay(songs, 0)
                     },
-                    onSync = if (client != null && c.type == "playlist") {
+                    onShuffle = {
+                        val songs = state.downloadedSongs(c)
+                        if (songs.isEmpty()) onMessage("Rien de téléchargé pour l'instant") else onPlay(songs.shuffled(), 0)
+                    },
+                    onSync = if (client != null && (c.type == "playlist" || c.type == "artist")) {
                         {
                             scope.launch {
                                 try {
-                                    Downloads.pinPlaylist(context, client, Playlist(c.id.removePrefix("playlist:"), c.name))
+                                    if (c.type == "artist") Downloads.pinArtist(context, client, c.name)
+                                    else Downloads.pinPlaylist(context, client, Playlist(c.id.removePrefix("playlist:"), c.name))
                                     onMessage("« ${c.name} » mise à jour")
                                 } catch (e: Exception) {
                                     onMessage(e.message ?: "Mise à jour impossible")
@@ -208,6 +214,7 @@ private fun CollectionRow(
     c: OfflineCollection,
     downloaded: Int,
     onPlay: () -> Unit,
+    onShuffle: () -> Unit,
     onSync: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
@@ -226,6 +233,7 @@ private fun CollectionRow(
                     )
                 }
                 IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, contentDescription = "Lire") }
+                IconButton(onClick = onShuffle) { Icon(Icons.Filled.Shuffle, contentDescription = "Lire dans le désordre") }
                 if (onSync != null) {
                     IconButton(onClick = onSync) { Icon(Icons.Filled.Sync, contentDescription = "Mettre à jour") }
                 }

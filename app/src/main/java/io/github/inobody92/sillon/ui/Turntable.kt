@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,11 +96,7 @@ internal object Arm {
     fun progressFor(angle: Float): Float = ((outAngle - angle) / (outAngle - inAngle)).coerceIn(0f, 1f)
 }
 
-/** Vitesse d'un 45 tours : 45 tours par minute, soit 1,33 s par rotation. */
-private const val RPM = 45
-private const val SPIN_MS = 60_000 / RPM
-private const val DEG_PER_SEC = 360f * RPM / 60f
-
+/** Vitesse de rotation choisie dans les réglages (33 1/3, 45 ou 78 tours par minute). */
 private const val SPIN_UP_MS = 600
 private const val SPIN_DOWN_MS = 900
 
@@ -109,8 +107,8 @@ private const val SPIN_DOWN_MS = 900
  */
 private val SpinUpEasing = Easing { t -> t * t }
 private val SpinDownEasing = Easing { t -> 1f - (1f - t) * (1f - t) }
-private const val SPIN_UP_DEG = DEG_PER_SEC * SPIN_UP_MS / 1000f / 2f
-private const val SPIN_DOWN_DEG = DEG_PER_SEC * SPIN_DOWN_MS / 1000f / 2f
+private fun spinUpDeg(rpm: Float) = 360f * rpm / 60f * SPIN_UP_MS / 1000f / 2f
+private fun spinDownDeg(rpm: Float) = 360f * rpm / 60f * SPIN_DOWN_MS / 1000f / 2f
 
 /**
  * Platine vinyle : le disque tourne pendant la lecture et s'arrête en pause, la pochette fait office d'étiquette,
@@ -129,6 +127,8 @@ fun Turntable(
     /** Toucher l'étiquette (la pochette au centre du disque). Le reste du disque lance ou met en pause. */
     onCoverClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Glissement vers le bas ailleurs que sur le bras : réduit l'écran de lecture. */
+    onSwipeDown: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // Le détecteur de tap n'est créé qu'une fois : il doit lire la valeur courante, pas celle du premier titre.
@@ -139,18 +139,25 @@ fun Turntable(
     }
 
     val angle = remember { Animatable(0f) }
-    LaunchedEffect(playing, reduceMotion) {
+    val rpm = io.github.inobody92.sillon.data.AppSettings.turntableSpeed.collectAsState().value.rpm
+    LaunchedEffect(playing, reduceMotion, rpm) {
         if (reduceMotion) return@LaunchedEffect
         if (playing) {
             // Démarrage progressif, puis rotation continue à vitesse constante.
-            angle.animateTo(angle.value + SPIN_UP_DEG, tween(SPIN_UP_MS, easing = SpinUpEasing))
+            angle.animateTo(angle.value + spinUpDeg(rpm), tween(SPIN_UP_MS, easing = SpinUpEasing))
+            // Rotation continue, calculée image par image d'après le temps écoulé : relancer une animation à chaque tour
+            // ferait une image sans mouvement entre deux tours (visible surtout à 78 tours).
+            val degPerNs = 360f * rpm / 60f / 1_000_000_000f
+            var last = withFrameNanos { it }
             while (true) {
-                angle.snapTo(angle.value % 360f)
-                angle.animateTo(angle.value + 360f, tween(SPIN_MS, easing = LinearEasing))
+                val now = withFrameNanos { it }
+                val dt = (now - last).coerceIn(0L, 100_000_000L)
+                last = now
+                angle.snapTo((angle.value + degPerNs * dt) % 360f)
             }
         } else {
             // Le disque ralentit avant de s'arrêter, comme un plateau qu'on freine.
-            angle.animateTo(angle.value + SPIN_DOWN_DEG, tween(SPIN_DOWN_MS, easing = SpinDownEasing))
+            angle.animateTo(angle.value + spinDownDeg(rpm), tween(SPIN_DOWN_MS, easing = SpinDownEasing))
         }
     }
 
@@ -208,6 +215,7 @@ fun Turntable(
             }
             .pointerInput(Unit) {
                 var grabbing = false
+                var swipeY = 0f
                 detectDragGestures(
                     onDragStart = { start ->
                         val w = size.width.toFloat()
@@ -218,9 +226,11 @@ fun Turntable(
                         val tip = pivot + Offset(cos(a), sin(a)) * (Arm.LEN * g.r)
                         // On n'attrape le bras que si le doigt est près de lui (sinon c'est un simple geste sur le disque).
                         grabbing = distanceToSegment(start, pivot, tip) < 0.30f * g.r
+                        swipeY = 0f
                         if (grabbing) dragProgress = Arm.progressFor(angleOf(start, pivot))
                     },
-                    onDrag = { change, _ ->
+                    onDrag = { change, delta ->
+                        if (!grabbing) swipeY += delta.y
                         if (grabbing) {
                             val g = geometry(size.width.toFloat())
                             val pivot = Offset(g.cx + Arm.PX * g.r, g.cy + Arm.PY * g.r)
@@ -231,6 +241,8 @@ fun Turntable(
                     onDragEnd = {
                         val p = dragProgress
                         if (grabbing && p != null && durationState.value > 0) onSeek((p * durationState.value).toLong())
+                        // Vrai glissement vers le bas sur le disque (pas sur le bras) : on réduit l'écran.
+                        if (!grabbing && swipeY > 96.dp.toPx()) onSwipeDown?.invoke()
                         grabbing = false
                         dragProgress = null
                     },

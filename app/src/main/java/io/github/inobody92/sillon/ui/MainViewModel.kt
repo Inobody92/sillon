@@ -5,14 +5,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.inobody92.sillon.data.ApiException
 import io.github.inobody92.sillon.data.CertificateInfo
+import io.github.inobody92.sillon.data.Backend
 import io.github.inobody92.sillon.data.Credentials
+import io.github.inobody92.sillon.data.MusicSource
 import io.github.inobody92.sillon.data.OfflineStore
 import io.github.inobody92.sillon.data.OtpRequiredException
 import io.github.inobody92.sillon.data.QuickConnect
 import io.github.inobody92.sillon.data.SecureStore
 import io.github.inobody92.sillon.data.SessionSnapshot
 import io.github.inobody92.sillon.data.SessionHolder
+import io.github.inobody92.sillon.data.SubsonicClient
+import io.github.inobody92.sillon.data.SubsonicCredentials
 import io.github.inobody92.sillon.data.SynoClient
+import io.github.inobody92.sillon.data.subsonicErrorMessage
 import io.github.inobody92.sillon.data.probeCertificate
 import io.github.inobody92.sillon.data.sessionOwner
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +43,10 @@ sealed interface AuthState {
 
     /** NAS injoignable alors que des titres sont téléchargés : on propose l'écoute hors-ligne. */
     data object Offline : AuthState
-    data class LoggedIn(val client: SynoClient) : AuthState
+    data class LoggedIn(val client: MusicSource) : AuthState
 }
+
+private const val WATCH_EVERY_MS = 15_000L
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -55,10 +62,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Mot de passe encore enregistré : l'écran de connexion propose de reprendre ce compte (au plus un code OTP). */
     val hasSavedPassword get() = store.hasPassword()
 
+    /** Serveur de la dernière connexion, et ses dernières valeurs saisies (pour préremplir l'écran de connexion). */
+    val lastBackend get() = store.backend()
+    val lastSubsonicUrl get() = store.lastSubsonicUrl()
+    val lastSubsonicAccount get() = store.lastSubsonicAccount()
+
     init {
         OfflineStore.init(app)
         val saved = store.load()
-        if (saved == null) {
+        if (store.backend() == Backend.SUBSONIC) {
+            val sub = store.loadSubsonic()
+            if (sub == null) _state.value = AuthState.LoggedOut() else connectSubsonicFast(sub)
+        } else if (saved == null) {
             _state.value = AuthState.LoggedOut()
         } else {
             val snapshot = store.loadSession(sessionOwner(saved))
@@ -91,12 +106,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 SessionHolder.client = null
                 _state.value = AuthState.LoggedOut(otpRequired = true, deviceRejected = creds.deviceId != null)
             } catch (e: Exception) {
+                val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "revalidation de la session au lancement échouée (injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
                 if (mustLogIn(e)) {
                     // Mot de passe refusé, compte désactivé, certificat changé : là, il faut l'utilisateur.
                     forgetRejectedPassword(e, creds)
                     SessionHolder.client = null
                     _state.value = AuthState.LoggedOut(error = describe(e))
-                } else if (e is IOException && e !is SSLException && OfflineStore.state.value.songs.isNotEmpty()) {
+                } else if (unreachable && OfflineStore.state.value.songs.isNotEmpty()) {
                     // Pas de réseau : l'écran hors-ligne, puisqu'il y a des titres sur le téléphone.
                     _state.value = AuthState.Offline
                 }
@@ -124,6 +141,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val saved = creds.copy(deviceId = client.deviceId)
         store.save(saved)
+        store.setBackend(Backend.SYNOLOGY)
         client.snapshot()?.let { store.saveSession(sessionOwner(saved), it) }
         return client
     }
@@ -198,9 +216,115 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = AuthState.LoggedOut()
     }
 
+    /**
+     * Surveille le NAS tant que l'application est visible (à appeler depuis un scope lié à l'écran). Réseau trop faible
+     * pour qu'il réponde, deux sondes de suite : on passe en mode hors ligne s'il y a des titres sur le téléphone, au
+     * lieu de laisser les écrans attendre un NAS qui ne répond pas. Il répond de nouveau de façon stable : on se reconnecte.
+     */
+    suspend fun watchNas() {
+        val dog = io.github.inobody92.sillon.data.NasWatchdog()
+        while (true) {
+            kotlinx.coroutines.delay(WATCH_EVERY_MS)
+            when (val s = _state.value) {
+                is AuthState.LoggedIn -> {
+                    val ok = s.client.reachable()
+                    if (!ok) io.github.inobody92.sillon.data.AppLog.w("nas", "sonde : le NAS ne répond pas (en ligne)")
+                    val down = dog.onlineProbe(ok)
+                    // L'état a pu changer pendant la sonde (déconnexion, autre bascule).
+                    if (down && _state.value === s && OfflineStore.state.value.songs.isNotEmpty()) {
+                        io.github.inobody92.sillon.data.AppLog.w("nas", "bascule en mode hors ligne (2 sondes ratées)")
+                        _state.value = AuthState.Offline
+                    }
+                }
+                AuthState.Offline -> {
+                    val probe = savedClient() ?: continue
+                    val ok = probe.reachable()
+                    val up = dog.offlineProbe(ok)
+                    if (up && _state.value == AuthState.Offline) {
+                        io.github.inobody92.sillon.data.AppLog.i("nas", "le NAS répond de nouveau : reconnexion")
+                        retryConnection()
+                    }
+                }
+                else -> dog.reset()
+            }
+        }
+    }
+
     /** Depuis l'écran hors-ligne : retente la connexion avec les identifiants enregistrés. */
     fun retryConnection() {
-        store.load()?.let { connect(it, otp = null, silent = true) } ?: run { _state.value = AuthState.LoggedOut() }
+        if (store.backend() == Backend.SUBSONIC) {
+            store.loadSubsonic()?.let { connectSubsonic(it, silent = true) } ?: run { _state.value = AuthState.LoggedOut() }
+        } else {
+            store.load()?.let { connect(it, otp = null, silent = true) } ?: run { _state.value = AuthState.LoggedOut() }
+        }
+    }
+
+    /** Un client construit avec les identifiants enregistrés, sans connexion : sert à sonder le serveur. */
+    private fun savedClient(): MusicSource? =
+        if (store.backend() == Backend.SUBSONIC) {
+            store.loadSubsonic()?.let { SubsonicClient(it.url, it.account, it.password) }
+        } else {
+            store.load()?.let { SynoClient(it) }
+        }
+
+    // --- Subsonic (Navidrome…) : pas de session ni d'OTP, un jeton accompagne chaque requête --------------
+
+    /**
+     * Rouvre l'application sur les identifiants enregistrés, sans attendre le serveur, puis les revalide en arrière-plan.
+     * Seul un refus du serveur ramène à l'écran de connexion : un serveur injoignable laisse l'application ouverte
+     * (ou propose l'écoute hors ligne s'il y a des titres sur le téléphone).
+     */
+    private fun connectSubsonicFast(creds: SubsonicCredentials) {
+        val live = SubsonicClient(creds.url, creds.account, creds.password)
+        SessionHolder.client = live
+        _state.value = AuthState.LoggedIn(live)
+        viewModelScope.launch {
+            try {
+                live.refreshSession()
+            } catch (e: Exception) {
+                val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "revalidation Subsonic au lancement échouée (injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
+                if (unreachable) {
+                    if (OfflineStore.state.value.songs.isNotEmpty()) _state.value = AuthState.Offline
+                } else {
+                    SessionHolder.client = null
+                    _state.value = AuthState.LoggedOut(error = subsonicErrorMessage(e))
+                }
+            }
+        }
+    }
+
+    private fun connectSubsonic(creds: SubsonicCredentials, silent: Boolean) {
+        _state.value = AuthState.Loading
+        viewModelScope.launch {
+            try {
+                val client = SubsonicClient(creds.url, creds.account, creds.password)
+                client.connect()
+                store.saveSubsonic(creds)
+                store.setBackend(Backend.SUBSONIC)
+                SessionHolder.client = client
+                io.github.inobody92.sillon.data.AppLog.i("nas", "session Subsonic ouverte (silencieuse=$silent)")
+                _state.value = AuthState.LoggedIn(client)
+            } catch (e: Exception) {
+                val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "connexion Subsonic échouée (silencieuse=$silent, injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
+                _state.value = if (silent && unreachable && OfflineStore.state.value.songs.isNotEmpty()) {
+                    AuthState.Offline
+                } else {
+                    AuthState.LoggedOut(error = subsonicErrorMessage(e))
+                }
+            }
+        }
+    }
+
+    fun loginSubsonic(url: String, account: String, password: String) {
+        val base = try {
+            SubsonicClient.normalizeBaseUrl(url)
+        } catch (e: IllegalArgumentException) {
+            _state.value = AuthState.LoggedOut(error = e.message)
+            return
+        }
+        connectSubsonic(SubsonicCredentials(base, account.trim(), password), silent = false)
     }
 
     fun logout() {
@@ -208,7 +332,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.forgetPassword()
         SessionHolder.client = null
         _state.value = AuthState.LoggedOut()
-        if (current != null) viewModelScope.launch { current.logout() }
+        // Subsonic n'a pas de session à fermer : seul Synology a une déconnexion côté serveur.
+        if (current is SynoClient) viewModelScope.launch { current.logout() }
     }
 
     private fun connect(initial: Credentials, otp: String?, silent: Boolean) {
@@ -224,11 +349,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val client = establish(initial, otp)
                 SessionHolder.client = client
+                io.github.inobody92.sillon.data.AppLog.i("nas", "session ouverte (silencieuse=$silent)")
                 _state.value = AuthState.LoggedIn(client)
             } catch (_: OtpRequiredException) {
                 _state.value = AuthState.LoggedOut(otpRequired = true, deviceRejected = initial.deviceId != null)
             } catch (e: Exception) {
                 // Reconnexion automatique impossible faute de réseau : si des titres sont sur le téléphone, on les propose.
+                val unreachable = e is IOException && e !is SSLException
+                io.github.inobody92.sillon.data.AppLog.w("nas", "ouverture de session échouée (silencieuse=$silent, injoignable=$unreachable) : ${e::class.simpleName}: ${e.message}")
                 forgetRejectedPassword(e, initial)
                 _state.value = if (silent && !mustLogIn(e) && OfflineStore.state.value.songs.isNotEmpty()) {
                     AuthState.Offline
@@ -257,7 +385,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun forgetRejectedPassword(e: Exception, used: Credentials) {
         if (e is ApiException && e.code == ERROR_BAD_PASSWORD && store.load()?.password == used.password) {
-            store.forgetPassword()
+            store.forgetNasPassword()
         }
     }
 

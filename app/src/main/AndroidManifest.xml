@@ -19,12 +19,34 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboardHidden|keyboard|navigation">
+            <!-- Pliable qu'on ouvre ou qu'on ferme, fenêtre redimensionnée, rotation : l'activité n'est pas recréée, Compose
+                 relit simplement la nouvelle taille. La lecture et l'écran affiché ne sont pas interrompus. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- « Partager » un titre vers Sillon (Shazam, Spotify…) : ouvre la recherche. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <!-- Écran de veille (Réglages › Affichage › Économiseur d'écran) : la platine vinyle en plein écran pendant la charge. -->
+        <service
+            android:name=".dream.SillonDream"
+            android:exported="true"
+            android:label="Sillon"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
 
         <!-- Widget de lecture (pochette, titre, boutons) pour l'écran d'accueil. -->
         <receiver
@@ -64,6 +86,11 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+
+        <!-- Diffusion vers un Chromecast (SDK Google Cast) : classe qui donne les réglages du SDK. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="io.github.inobody92.sillon.playback.SillonCastOptionsProvider" />
 
         <!-- Les téléchargements tournent dans un service de premier plan de type « synchronisation de données ». -->
         <service
