@@ -2,7 +2,6 @@ package io.github.inobody92.sillon.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
 import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -112,11 +111,12 @@ class PlayerController(context: Context) {
     private fun queueable(songs: List<Song>): List<Song> = if (songs.size == 1) songs else Hidden.visible(songs)
 
     private fun itemsFor(client: MusicSource?, songs: List<Song>, album: Album?): List<MediaItem> {
-        val albumArtwork = album?.let { client?.coverUrl(it, withSid = true) }?.let(Uri::parse)
+        // Le fournisseur de pochettes prend d'abord la pochette téléchargée : elle s'affiche aussi sans réseau.
+        // Album que le serveur ne sait pas désigner (Subsonic, identifiant inconnu) : la pochette de chaque titre.
+        val albumArtwork = album?.takeIf { client == null || client.coverUrl(it, withSid = false) != null }
+            ?.let { CoverUris.album(appContext, it) }
         return songs.map { song ->
-            // La pochette téléchargée passe en premier : elle s'affiche aussi sans réseau.
-            val artwork = OfflineStore.coverUri(song) ?: albumArtwork ?: MediaItems.artwork(client, song)
-            MediaItems.song(song, album, artwork)
+            MediaItems.song(song, album, albumArtwork ?: CoverUris.song(appContext, song))
         }
     }
 
