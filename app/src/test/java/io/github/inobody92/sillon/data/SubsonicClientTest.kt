@@ -118,6 +118,9 @@ class SubsonicClientTest {
         assertEquals(listOf("Adele"), c.artists(1, 1).map { it.name })
         assertEquals(listOf("Adele"), c.artists(0, 10, filter = "del").map { it.name })
         assertEquals("2", c.artists(0, 1).single().id)
+        // L'écran Parcourir demande « tout » avec limit = -1 (comme pour Audio Station) : ne doit pas planter.
+        assertEquals(listOf("ABBA", "Adele", "Björk"), c.artists(0, -1).map { it.name })
+        assertEquals(listOf("Adele", "Björk"), c.artists(1, -1).map { it.name })
         assertEquals(1, appels.count { it.first == "getArtists" }) // liste lue une seule fois, puis découpée
     }
 
