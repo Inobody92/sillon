@@ -88,7 +88,7 @@ class SubsonicClient(
             return call("getArtist", "id" to id).obj("artist").arr("album").objects().map { parseAlbum(it) }
                 .filter { genre == null || it.second.equals(genre, ignoreCase = true) }
                 .map { it.first }
-                .drop(offset).take(limit)
+                .page(offset, limit)
         }
         if (!filter.isNullOrBlank()) {
             return call(
@@ -96,7 +96,7 @@ class SubsonicClient(
             ).obj("searchResult3").arr("album").objects().map { parseAlbum(it) }
                 .filter { genre == null || it.second.equals(genre, ignoreCase = true) }
                 .map { it.first }
-                .drop(offset).take(limit)
+                .page(offset, limit)
         }
         val params = mutableListOf("size" to "$limit", "offset" to "$offset")
         if (genre != null) {
@@ -135,7 +135,7 @@ class SubsonicClient(
     override suspend fun artists(offset: Int, limit: Int, filter: String?): List<Artist> {
         val all = allArtists()
         val kept = if (filter.isNullOrBlank()) all else all.filter { it.name.contains(filter, ignoreCase = true) }
-        return kept.drop(offset).take(limit)
+        return kept.page(offset, limit)
     }
 
     override suspend fun genres(): List<Genre> =
@@ -453,3 +453,6 @@ fun subsonicErrorMessage(e: Exception): String = when (e) {
     is IOException -> "Impossible de joindre le serveur : vérifie l'adresse, le port et ta connexion"
     else -> e.message ?: "Erreur inconnue"
 }
+
+/** Une page d'une liste déjà en mémoire : `limit` négatif = jusqu'à la fin (comme le client Audio Station). */
+private fun <T> List<T>.page(offset: Int, limit: Int): List<T> = drop(offset).let { if (limit < 0) it else it.take(limit) }
